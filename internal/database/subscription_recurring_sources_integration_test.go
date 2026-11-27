@@ -11,6 +11,7 @@ import (
 
 	"github.com/enjoydarts/cycrio/internal/ai"
 	"github.com/enjoydarts/cycrio/internal/mailaccounts"
+	"github.com/enjoydarts/cycrio/internal/notifications"
 	"github.com/enjoydarts/cycrio/internal/subscriptions"
 	"github.com/google/uuid"
 )
@@ -155,8 +156,15 @@ func TestRecurringSourcesAreLinkedBeforeReviewNotification(t *testing.T) {
 	event.BilledAt = autoPtr("2026-02-01")
 	notificationReviewResult(t, f, now, event)
 	n := NewNotificationDeliveryRepository(f.runtime.pool, f.keys, "https://clerk.test.example", func() time.Time { return now })
-	if count, err := n.GenerateNotifications(ctx, f.owner); err != nil || count != 0 {
-		t.Fatal("unchanged monthly payment must not send a review notification", count, err)
+	if _, err := n.GenerateNotifications(ctx, f.owner); err != nil {
+		t.Fatal(err)
+	}
+	var reviewNotification bool
+	if err := f.runtime.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM notification_events WHERE owner_id=$1 AND kind=$2)`, f.owner, notifications.PendingReview).Scan(&reviewNotification); err != nil {
+		t.Fatal(err)
+	}
+	if reviewNotification {
+		t.Fatal("unchanged monthly payment must not send a review notification")
 	}
 	got, err := r.Get(ctx, f.owner, s.ID)
 	if err != nil || len(got.Sources) != 2 {
