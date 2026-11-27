@@ -117,11 +117,41 @@ func TestProviderPaginationFailureDiscardsCollectedModels(t *testing.T) {
 }
 
 func TestProviderRejectsResponseAndMetadataSizeLimits(t *testing.T) {
-	for _, body := range []string{strings.Repeat(" ", maxPageBytes+1), `{"data":[{"id":"one","future":"` + strings.Repeat("x", maxMetadataBytes) + `"}]}`} {
-		f := NewFetcher(roundTripFunc(func(*http.Request) (*http.Response, error) { return response(body), nil }), nil)
-		if entries, err := f.Fetch(context.Background(), "openrouter", ""); !errors.Is(err, ErrUnavailable) || entries != nil {
-			t.Fatal("oversized metadata accepted", err)
-		}
+	for _, tt := range []struct {
+		name     string
+		provider string
+		body     string
+	}{
+		{"OpenRouter page", "openrouter", strings.Repeat(" ", maxPageBytes+1)},
+		{"OpenRouter record", "openrouter", `{"data":[{"id":"one","future":"` + strings.Repeat("x", 64<<10) + `"}]}`},
+		{"OpenRouter pricing", "openrouter", `{"data":[{"id":"one","pricing":{"prompt":"0","completion":"0","future":"` + strings.Repeat("x", 16<<10) + `"}}]}`},
+		{"OpenAI record", "openai", `{"data":[{"id":"one","future":"` + strings.Repeat("x", 16<<10) + `"}]}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := NewFetcher(roundTripFunc(func(*http.Request) (*http.Response, error) { return response(tt.body), nil }), func(context.Context, string) ([]byte, error) { return []byte("dummy-key"), nil })
+			if entries, err := f.Fetch(context.Background(), tt.provider, ""); !errors.Is(err, ErrUnavailable) || entries != nil {
+				t.Fatal("oversized response accepted", err)
+			}
+		})
+	}
+}
+
+func TestProviderOpenRouterImportsLargeVoiceList(t *testing.T) {
+	voices := strings.Repeat(`"voice-long-name",`, 1250) + `"last-voice"`
+	voiceModel := `{"id":"vendor/voice","supported_voices":[` + voices + `],"pricing":{"prompt":"0.000001","completion":"0"}}`
+	f := NewFetcher(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return response(`{"data":[{"id":"vendor/text"},` + voiceModel + `]}`), nil
+	}), nil)
+	entries, err := f.Fetch(context.Background(), "openrouter", "")
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("want both models, got %d: %v", len(entries), err)
+	}
+	voice := entries[1]
+	if voice.Model.ModelID != "vendor/voice" || string(voice.Model.RawMetadata) != voiceModel {
+		t.Fatal("voice model metadata was not preserved")
+	}
+	if voice.Price == nil || voice.Price.Rates["input"].Amount != "0.000001" {
+		t.Fatal("voice model pricing was not imported")
 	}
 }
 

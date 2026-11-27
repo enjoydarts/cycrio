@@ -17,6 +17,7 @@ import (
 
 const maxPageBytes = 8 << 20
 const maxMetadataBytes = 16 << 10
+const maxOpenRouterMetadataBytes = 64 << 10 // supported_voices can exceed the default record limit.
 
 type Fetcher struct {
 	client  *http.Client
@@ -200,7 +201,11 @@ func validText(value string, max int) bool {
 	return true
 }
 func parseEntry(provider string, raw json.RawMessage) (CatalogEntry, error) {
-	if len(raw) > maxMetadataBytes {
+	maxRecordBytes := maxMetadataBytes
+	if provider == "openrouter" {
+		maxRecordBytes = maxOpenRouterMetadataBytes
+	}
+	if len(raw) > maxRecordBytes {
 		return CatalogEntry{}, ErrInvalid
 	}
 	var v struct {
