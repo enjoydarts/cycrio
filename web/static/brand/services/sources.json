@@ -108,6 +108,42 @@
     "sourcePage": "https://www.iconpackstudio.com/"
   },
   {
+    "slug": "infomaniak",
+    "title": "Infomaniak",
+    "file": "infomaniak.ico",
+    "sourceUrl": "https://www.infomaniak.com/favicon.ico",
+    "sourcePage": "https://www.infomaniak.com/en",
+    "credit": "Infomaniak",
+    "sha256": "5d586dec144f228170e97c89eca35e8e477884a62dc4936e7dfdc2042ef9ad59"
+  },
+  {
+    "slug": "kagi",
+    "title": "Kagi",
+    "file": "kagi.svg",
+    "sourceUrl": "https://kagi.com/asset/4eda68a/kagi_assets/logos/search.svg",
+    "sourcePage": "https://kagi.com/assets",
+    "credit": "Kagi Inc.",
+    "sha256": "a2d20bff0abb029eab24785899ac10b27b52ee1a6086e77a3b161ed9b1545019"
+  },
+  {
+    "slug": "kagimail",
+    "title": "Kagi Mail",
+    "file": "kagimail.svg",
+    "sourceUrl": "https://media.kagi.com/Layer_1.svg",
+    "sourcePage": "https://kagi.com/products/mail",
+    "credit": "Kagi Inc.",
+    "sha256": "4cac5a9c0c93dc7c165a994e549ec15014fb6fdc3296de4e52e2553bf42ba362"
+  },
+  {
+    "slug": "spacemail",
+    "title": "Spacemail",
+    "file": "spacemail.png",
+    "sourceUrl": "https://spaceship-cdn.com/static/spacemail/favicon/apple-touch-icon.png",
+    "sourcePage": "https://www.spacemail.com/",
+    "credit": "Spaceship, Inc.",
+    "sha256": "50556a5da35b60f51c524cfba964096d9bd498286f719d2f015ac019ac299fdb"
+  },
+  {
     "slug": "mxroute",
     "title": "MXroute",
     "file": "mxroute.svg",

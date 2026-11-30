@@ -4,6 +4,8 @@ Faivelo は公式サイトのロゴマークを無加工で使用します。サ
 
 MXroute は公式サイトのロゴマークを無加工で使用します。サービス名とプランの表記、公式サイト・管理画面・Web メールのドメイン、および `mxrouting.net`・`mxlogin.com` 直下の IMAP ホスト名を照合します。[公式サイト](https://mxroute.com/)・[メール設定](https://docs.mxroute.com/docs/general/ios-mail.html)・[サーバー名の例](https://api.mxroute.com/)
 
+Infomaniak、Kagi、Kagi Mail、Spacemail は公式配信画像を無加工で使用します。Spaceship は既存の Simple Icons の画像を使い、Spaceship Mail は製品名の Spacemail と同じ画像に解決します。Kagi と Spaceship の公式サイトではメール製品ページのパスを照合します。保存済みの IMAP 接続は `mail.infomaniak.com`、`mail.kagimail.com`、`mail.spacemail.com` を完全一致で照合します。[Infomaniak のメール設定](https://www.infomaniak.com/en/support/faq/2427/sync-your-emails-across-all-your-devices)・[Kagi の公式画像](https://kagi.com/assets)・[Kagi Mail](https://kagi.com/products/mail)・[Kagi Mail のメール設定](https://help.kagi.com/kagi/mail/index.html)・[Spacemail のメール設定](https://www.spaceship.com/knowledgebase/set-up-spacemail-outlook-imap-pop3/)
+
 ADDress（アドレス）は[公式サイト](https://address.love/)が指定するApple Touch Iconを無加工で使用します。サービス名・月額プラン表記・公式ドメイン`address.love`を照合し、メールアドレス等の一般語や別ドメインからは推測しません。画像URLとSHA-256は`sources.json`に記録しています。
 
 2026-11-02 に公開サービスのロゴと表記揺れを拡充しました。Azure、ConoHa WING、さくらのメールボックス、FranklyMail、Mango Mail、Fantia、FANZA TV、DMM宅配レンタル、Qobuz、TechLib、コミックシーモア、カラリア、各種ナビ・天気アプリ、国内モバイルサービス、映画館の会員サービスなどを補完しています。公式Webサイトのアイコンを優先し、Web上の取得が難しいアプリは提供者を確認したApp Store / Google Playの公式配布画像を使用します。画像は無加工で、参照ページは `sourcePage`、画像URL・提供元・SHA-256は `sources.json` に記録しています。

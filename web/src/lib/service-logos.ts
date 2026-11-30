@@ -29,6 +29,8 @@ const names: [string, string[]][] = [
   ['googlecloud', ['Google Cloud Platform & APIs']],
   ['iijmio', ['IIJmio モバイル']],
   ['iconpackstudio', ['Icon Pack Studio', 'IPS Pro (Icon Pack Studio)']],
+  ['infomaniak', ['Infomaniak Mail']],
+  ['kagi', ['Kagi Search']],
   ['mangomail', ['Mango Mail', 'Mango Dashboard']],
   ['miraimind', ['MiraiMind', 'MiraiMind-君の「推し」を、君の手で']],
   ['misskey', ['MisskeyHQ']],
@@ -47,6 +49,17 @@ const names: [string, string[]][] = [
   ],
   ['mykirin', ['My KIRIN']],
   ['qobuz', ['Qobuz']],
+  [
+    'spacemail',
+    [
+      'Spaceship Mail',
+      'Spaceship Email',
+      'Spaceship Business Email',
+      'Spacemail Advanced',
+      'Spaceship Mail Advanced',
+    ],
+  ],
+  ['spaceship', ['Spaceship Domains', 'Spaceship Registrar']],
   ['tohoone', ['TOHO-ONE']],
   ['unextmobile', ['U-NEXT MOBILE']],
   ['wordpress', ['WordPress.com']],
@@ -489,6 +502,11 @@ const domains: Record<string, string> = {
   'fantia.jp': 'fantia',
   'franklymail.com': 'franklymail',
   'iconpackstudio.com': 'iconpackstudio',
+  'infomaniak.com': 'infomaniak',
+  'mail.infomaniak.com': 'infomaniak',
+  'manager.infomaniak.com': 'infomaniak',
+  'kagi.com': 'kagi',
+  'kagimail.com': 'kagimail',
   'mymangomail.com': 'mangomail',
   'miraimind.ai': 'miraimind',
   'multiecube.com': 'multiecube',
@@ -496,6 +514,8 @@ const domains: Record<string, string> = {
   'management.mxroute.com': 'mxroute',
   'webmail.mxroute.com': 'mxroute',
   'qobuz.com': 'qobuz',
+  'spacemail.com': 'spacemail',
+  'spaceship.com': 'spaceship',
   'toho-one.com': 'tohoone',
   'mobile.unext.jp': 'unextmobile',
   'wordpress.com': 'wordpress',
@@ -706,6 +726,20 @@ export function resolveServiceLogo(
         return lookup('iijmobile');
       if (host === 'uqwimax.jp' && /^\/mobile(?:\/|$)/i.test(url.pathname))
         return lookup('uqmobile');
+      if (
+        (host === 'kagi.com' &&
+          /^\/products\/mail(?:\/|$)/i.test(url.pathname)) ||
+        (host === 'help.kagi.com' &&
+          /^\/kagi\/mail(?:\/|$)/i.test(url.pathname))
+      )
+        return lookup('kagimail');
+      if (
+        host === 'spaceship.com' &&
+        /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?business-email(?:\/|$)/i.test(
+          url.pathname,
+        )
+      )
+        return lookup('spacemail');
       if (host === 'amazon.co.jp' || host === 'amazon.com') {
         const product = amazonProductPaths.find(([path]) =>
           path.test(url.pathname),
@@ -744,6 +778,12 @@ export function resolveServiceLogo(
   return null;
 }
 
+const imapLogoHosts: Record<string, string> = {
+  'mx.faivelo.com': 'faivelo',
+  'mail.infomaniak.com': 'infomaniak',
+  'mail.kagimail.com': 'kagimail',
+  'mail.spacemail.com': 'spacemail',
+};
 const mxrouteImapHost =
   /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.(?:mxrouting\.net|mxlogin\.com)$/;
 
@@ -765,8 +805,11 @@ export function resolveMailLogo(
     return lookup(normalizeBrandName(slug[provider]));
   if (provider === 'imap') {
     const hostname = host?.trim().toLowerCase();
-    if (hostname === 'mx.faivelo.com') return lookup('faivelo');
-    if (hostname && mxrouteImapHost.test(hostname)) return lookup('mxroute');
+    if (hostname) {
+      if (Object.hasOwn(imapLogoHosts, hostname))
+        return lookup(imapLogoHosts[hostname]);
+      if (mxrouteImapHost.test(hostname)) return lookup('mxroute');
+    }
   }
   const service = mailServiceForAccount({ provider, host });
   return service.logoSlug ? lookup(normalizeBrandName(service.logoSlug)) : null;

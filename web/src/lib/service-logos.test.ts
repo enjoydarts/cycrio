@@ -487,6 +487,87 @@ test('MXroute IMAP logos match the official server hostname formats', async () =
   assert.equal(resolveMailLogo('unknown', 'arrow.mxrouting.net'), null);
 });
 
+test('Infomaniak, Kagi and Spaceship services resolve to their brand or mail product logo', async () => {
+  const { resolveServiceLogo } = await import('./service-logos.ts');
+  const logos: [string, string[]][] = [
+    [
+      '/brand/services/infomaniak.ico',
+      ['infomaniak', 'Infomaniak Mail', 'https://www.infomaniak.com/en/'],
+    ],
+    [
+      '/brand/services/kagi.svg',
+      [
+        'Kagi',
+        'Kagi Search',
+        'Kagi Ultimate',
+        'https://kagi.com/products/mailbox',
+      ],
+    ],
+    [
+      '/brand/services/kagimail.svg',
+      [
+        'Kagi Mail',
+        'Kagi Mail 年額プラン',
+        'kagimail.com',
+        'https://kagi.com/products/mail/',
+        'https://help.kagi.com/kagi/mail/faq.html',
+      ],
+    ],
+    [
+      '/service-logos/spaceship.svg',
+      [
+        'Spaceship',
+        'Spaceship Domains',
+        'https://www.spaceship.com/business-emailing/',
+      ],
+    ],
+    [
+      '/brand/services/spacemail.png',
+      [
+        'Spaceship Mail',
+        'Spaceship Mail Advanced 月額',
+        'Spacemail Pro',
+        'Spacemail Advanced',
+        'spacemail.com',
+        'https://www.spaceship.com/business-email/?plan=2',
+        'https://www.spaceship.com/en-GB/business-email/',
+      ],
+    ],
+  ];
+  for (const [path, names] of logos) {
+    for (const name of names)
+      assert.equal(resolveServiceLogo(name)?.src, path, name);
+  }
+  for (const name of [
+    'Kagi Mailing Services',
+    'Spaceship Mailbox',
+    'https://kagi.com.example.org/products/mail/',
+    'https://www.spaceship.com.example.org/business-email/',
+  ]) {
+    assert.equal(resolveServiceLogo(name), null, name);
+  }
+});
+
+test('Infomaniak, Kagi Mail and Spacemail identify existing IMAP connections by exact host', async () => {
+  const { resolveMailLogo } = await import('./service-logos.ts');
+  for (const [host, path] of [
+    ['mail.infomaniak.com', '/brand/services/infomaniak.ico'],
+    [' MAIL.KAGIMAIL.COM ', '/brand/services/kagimail.svg'],
+    ['mail.spacemail.com', '/brand/services/spacemail.png'],
+  ]) {
+    assert.equal(resolveMailLogo('imap', host)?.src, path, host);
+  }
+  for (const host of [
+    'kagimail.com',
+    'other.kagimail.com',
+    'mail.spacemail.com.example.org',
+    'mail.infomaniak.com:993',
+  ]) {
+    assert.equal(resolveMailLogo('imap', host), null, host);
+  }
+  assert.equal(resolveMailLogo('unknown', 'mail.kagimail.com'), null);
+});
+
 test('mail providers are independent from personal connection labels', async () => {
   const { resolveMailLogo } = await import('./service-logos.ts');
   for (const [name, slug] of [
