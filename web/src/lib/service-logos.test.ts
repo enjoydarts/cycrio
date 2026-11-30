@@ -398,6 +398,95 @@ test('catalog lookup covers ordinary brands without a per-service implementation
   assert.equal(resolveServiceLogo('Proton Mail')?.slug, 'protonmail');
 });
 
+test('Faivelo names and official sites resolve to the local Faivelo icon', async () => {
+  const { resolveServiceLogo } = await import('./service-logos.ts');
+  for (const name of [
+    'Faivelo',
+    'Ｆａｉｖｅｌｏ',
+    'Faivelo Starter',
+    'Faivelo Growth 月額プラン',
+    'Faivelo Free',
+    'faivelo.com',
+    'https://faivelo.com/docs/billing/plans/',
+    'https://webmail.faivelo.com/',
+  ]) {
+    assert.equal(
+      resolveServiceLogo(name)?.src,
+      '/brand/services/faivelo.svg',
+      name,
+    );
+  }
+  assert.equal(resolveServiceLogo('Faivelo Consulting'), null);
+  assert.equal(resolveServiceLogo('https://faivelo.com.example.org/'), null);
+});
+
+test('Faivelo mail connections show the icon for its exact IMAP host', async () => {
+  const { resolveMailLogo } = await import('./service-logos.ts');
+  for (const host of ['mx.faivelo.com', ' MX.FAIVELO.COM ']) {
+    assert.equal(
+      resolveMailLogo('imap', host)?.src,
+      '/brand/services/faivelo.svg',
+      host,
+    );
+  }
+  for (const host of [
+    undefined,
+    'mx.faivelo.com.example.org',
+    'webmail.faivelo.com',
+  ]) {
+    assert.equal(resolveMailLogo('imap', host), null, String(host));
+  }
+  assert.equal(resolveMailLogo('unknown', 'mx.faivelo.com'), null);
+});
+
+test('MXroute names, plans and official sites resolve to its local icon', async () => {
+  const { resolveServiceLogo } = await import('./service-logos.ts');
+  for (const name of [
+    'MXRoute',
+    'ＭＸｒｏｕｔｅ',
+    'MXroute Small 年額',
+    'MXroute Medium',
+    'MXroute Large',
+    'MXroute Lifetime',
+    'MXroute Reseller 75',
+    'mxroute.com',
+    'https://management.mxroute.com/',
+    'https://webmail.mxroute.com/',
+  ]) {
+    assert.equal(
+      resolveServiceLogo(name)?.src,
+      '/brand/services/mxroute.svg',
+      name,
+    );
+  }
+  assert.equal(resolveServiceLogo('MXroute Consulting'), null);
+  assert.equal(resolveServiceLogo('https://mxroute.com.example.org/'), null);
+});
+
+test('MXroute IMAP logos match the official server hostname formats', async () => {
+  const { resolveMailLogo } = await import('./service-logos.ts');
+  for (const host of ['arrow.mxrouting.net', ' EAGLE.MXLOGIN.COM ']) {
+    assert.equal(
+      resolveMailLogo('imap', host)?.src,
+      '/brand/services/mxroute.svg',
+      host,
+    );
+  }
+  for (const host of [
+    'mxrouting.net',
+    'arrow.mxrouting.net.example.org',
+    'arrow-mxrouting.net',
+    'arrow.example.org',
+    'extra.arrow.mxrouting.net',
+    '-arrow.mxrouting.net',
+    'https://arrow.mxrouting.net',
+    'eagle.mxlogin.com:993',
+  ]) {
+    assert.equal(resolveMailLogo('imap', host), null, host);
+  }
+  assert.equal(resolveMailLogo('unknown', 'arrow.mxrouting.net'), null);
+});
+
 test('mail providers are independent from personal connection labels', async () => {
   const { resolveMailLogo } = await import('./service-logos.ts');
   for (const [name, slug] of [

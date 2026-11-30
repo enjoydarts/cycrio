@@ -22,6 +22,7 @@ const names: [string, string[]][] = [
   ['claude', ['Claude by Anthropic']],
   ['conohawing', ['ConoHa WING', 'ConoHa WING ベーシック']],
   ['dmmrental', ['DMM 月額レンタルサービス', 'DMM宅配レンタル']],
+  ['faivelo', ['Faivelo Free', 'Faivelo Growth']],
   ['fanzatv', ['FANZA TV', 'FANZA TV Plus']],
   ['fantia', ['Fantia', 'ファンティア']],
   ['franklymail', ['FranklyMail']],
@@ -32,6 +33,18 @@ const names: [string, string[]][] = [
   ['miraimind', ['MiraiMind', 'MiraiMind-君の「推し」を、君の手で']],
   ['misskey', ['MisskeyHQ']],
   ['multiecube', ['Multiecube', 'マルチエキューブ']],
+  [
+    'mxroute',
+    [
+      'MXroute Small',
+      'MXroute Medium',
+      'MXroute Large',
+      'MXroute Lifetime',
+      'MXroute Reseller 75',
+      'MXroute Reseller 150',
+      'MXroute Reseller 200',
+    ],
+  ],
   ['mykirin', ['My KIRIN']],
   ['qobuz', ['Qobuz']],
   ['tohoone', ['TOHO-ONE']],
@@ -471,12 +484,17 @@ const domains: Record<string, string> = {
   'tohotheater.jp': 'tohocinemas',
   'azure.microsoft.com': 'azure',
   'portal.azure.com': 'azure',
+  'faivelo.com': 'faivelo',
+  'webmail.faivelo.com': 'faivelo',
   'fantia.jp': 'fantia',
   'franklymail.com': 'franklymail',
   'iconpackstudio.com': 'iconpackstudio',
   'mymangomail.com': 'mangomail',
   'miraimind.ai': 'miraimind',
   'multiecube.com': 'multiecube',
+  'mxroute.com': 'mxroute',
+  'management.mxroute.com': 'mxroute',
+  'webmail.mxroute.com': 'mxroute',
   'qobuz.com': 'qobuz',
   'toho-one.com': 'tohoone',
   'mobile.unext.jp': 'unextmobile',
@@ -726,6 +744,9 @@ export function resolveServiceLogo(
   return null;
 }
 
+const mxrouteImapHost =
+  /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.(?:mxrouting\.net|mxlogin\.com)$/;
+
 export function resolveMailLogo(
   provider: string,
   host?: string,
@@ -742,6 +763,11 @@ export function resolveMailLogo(
   };
   if (Object.hasOwn(slug, provider))
     return lookup(normalizeBrandName(slug[provider]));
+  if (provider === 'imap') {
+    const hostname = host?.trim().toLowerCase();
+    if (hostname === 'mx.faivelo.com') return lookup('faivelo');
+    if (hostname && mxrouteImapHost.test(hostname)) return lookup('mxroute');
+  }
   const service = mailServiceForAccount({ provider, host });
   return service.logoSlug ? lookup(normalizeBrandName(service.logoSlug)) : null;
 }

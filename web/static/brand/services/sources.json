@@ -72,6 +72,15 @@
     "sourcePage": "https://www.dmm.com/rental/"
   },
   {
+    "slug": "faivelo",
+    "title": "Faivelo",
+    "file": "faivelo.svg",
+    "sourceUrl": "https://faivelo.com/faivelo-logo.svg",
+    "sourcePage": "https://faivelo.com/",
+    "credit": "Faivelo",
+    "sha256": "eb75ddaef5d4642251d32855c02be8c9e41b943741b47ff0033cecef9f254670"
+  },
+  {
     "slug": "fantia",
     "title": "Fantia",
     "file": "fantia.png",
@@ -97,6 +106,15 @@
     "sha256": "d05f42db36d75e717ba341c6dc344b99728e8b8fa6734164d3ee692a5dc64d56",
     "credit": "Icon Pack Studio",
     "sourcePage": "https://www.iconpackstudio.com/"
+  },
+  {
+    "slug": "mxroute",
+    "title": "MXroute",
+    "file": "mxroute.svg",
+    "sourceUrl": "https://mxroute.com/brand-mark.svg",
+    "sourcePage": "https://mxroute.com/",
+    "credit": "MXroute",
+    "sha256": "b7767a6959fb40f6ed52bee4ae3a3708fed852414d06877c234cd7fa1070b9b1"
   },
   {
     "slug": "mangomail",

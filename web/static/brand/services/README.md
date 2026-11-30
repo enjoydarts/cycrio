@@ -1,5 +1,9 @@
 # サービスロゴの出典
 
+Faivelo は公式サイトのロゴマークを無加工で使用します。サービス名とプランの表記、公式サイトと Web メールのドメイン、IMAP ホスト `mx.faivelo.com` を照合します。[公式サイト](https://faivelo.com/)・[プラン一覧](https://faivelo.com/docs/billing/plans/)・[IMAP 設定](https://faivelo.com/guides)
+
+MXroute は公式サイトのロゴマークを無加工で使用します。サービス名とプランの表記、公式サイト・管理画面・Web メールのドメイン、および `mxrouting.net`・`mxlogin.com` 直下の IMAP ホスト名を照合します。[公式サイト](https://mxroute.com/)・[メール設定](https://docs.mxroute.com/docs/general/ios-mail.html)・[サーバー名の例](https://api.mxroute.com/)
+
 ADDress（アドレス）は[公式サイト](https://address.love/)が指定するApple Touch Iconを無加工で使用します。サービス名・月額プラン表記・公式ドメイン`address.love`を照合し、メールアドレス等の一般語や別ドメインからは推測しません。画像URLとSHA-256は`sources.json`に記録しています。
 
 2026-11-02 に公開サービスのロゴと表記揺れを拡充しました。Azure、ConoHa WING、さくらのメールボックス、FranklyMail、Mango Mail、Fantia、FANZA TV、DMM宅配レンタル、Qobuz、TechLib、コミックシーモア、カラリア、各種ナビ・天気アプリ、国内モバイルサービス、映画館の会員サービスなどを補完しています。公式Webサイトのアイコンを優先し、Web上の取得が難しいアプリは提供者を確認したApp Store / Google Playの公式配布画像を使用します。画像は無加工で、参照ページは `sourcePage`、画像URL・提供元・SHA-256は `sources.json` に記録しています。
