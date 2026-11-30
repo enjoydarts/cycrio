@@ -31,10 +31,12 @@
   let {
     account,
     accounts,
+    onRefreshAccount,
     onBusyChange = () => {},
   }: {
     account: string;
     accounts: MailAccount[];
+    onRefreshAccount: () => void;
     onBusyChange?: (busy: boolean) => void;
   } = $props();
   const session = getAppSession(),
@@ -85,6 +87,7 @@
       null,
     );
   const source = $derived(accounts.find((a) => a.id === account)),
+    canManage = $derived(!!source && !source.removed_at),
     filter = $derived({ account_id: account, limit: 20, offset }),
     busy = $derived(
       retryBusy ||
@@ -121,7 +124,8 @@
   }
   $effect(() => onBusyChange(busy));
   onMount(() => {
-    settingsOpen = page.url.searchParams.get('setup_account') === account;
+    settingsOpen =
+      canManage && page.url.searchParams.get('setup_account') === account;
     controller = createFeed(
       api.list,
       session.token,
@@ -191,13 +195,15 @@
     <div class="library-toolbar connection-toolbar">
       <span class="connection-state"
         ><span class="badge"
-          >{source.state === 'ready'
-            ? '接続済み'
-            : source.state === 'needs_reauth'
-              ? '再認証が必要'
-              : source.state === 'disconnected'
-                ? '切断済み'
-                : '接続を確認'}</span
+          >{source.removed_at
+            ? '接続設定を削除済み'
+            : source.state === 'ready'
+              ? '接続済み'
+              : source.state === 'needs_reauth'
+                ? '再認証が必要'
+                : source.state === 'disconnected'
+                  ? '切断済み'
+                  : '接続を確認'}</span
         ><span>取り込み履歴</span></span
       >
       <ActionGroup class={['actions', 'part-AnalysisHistory-actions']}>
@@ -207,19 +213,29 @@
             title="5秒ごとに自動更新（日本時間）"
             >最終更新 {updateTime.format(new Date(lastUpdatedAt))}</time
           >{/if}
+        {#if canManage}
+          <Button
+            type="button"
+            wrap
+            disabled={busy ||
+              !!view.page?.history.some((row) => row.active_run_id)}
+            onclick={() => {
+              reanalysisAccepted = null;
+              void reanalysisController.open(account);
+            }}>処理済みメールを再解析</Button
+          >
+          <Button wrap disabled={busy} onclick={() => (settingsOpen = true)}
+            >取り込み設定</Button
+          >
+        {/if}
         <Button
-          type="button"
           wrap
-          disabled={busy ||
-            !!view.page?.history.some((row) => row.active_run_id)}
+          disabled={busy}
           onclick={() => {
-            reanalysisAccepted = null;
-            void reanalysisController.open(account);
-          }}>処理済みメールを再解析</Button
+            onRefreshAccount();
+            refresh();
+          }}>更新</Button
         >
-        <Button wrap disabled={busy} onclick={() => (settingsOpen = true)}
-          >取り込み設定</Button
-        ><Button wrap disabled={busy} onclick={refresh}>更新</Button>
       </ActionGroup>
     </div>
     {#if view.page}<div class="library-content">
@@ -228,7 +244,9 @@
           analysisStartedAt={view.page.last_analysis_started_at}
           syncActivity={view.page.last_sync_activity}
           analysisActivity={view.page.last_analysis_activity}
-          automationActivity={view.page.automation_activity}
+          automationActivity={canManage
+            ? view.page.automation_activity
+            : undefined}
         />
       </div>{/if}
     {#if accepted}<p class="notice library-content" role="status">
@@ -250,7 +268,7 @@
           selected = row;
           stopError = null;
         }}
-        onRetry={retry}
+        onRetry={canManage ? retry : undefined}
       />
       <ActionGroup
         class={['library-footer', 'part-AnalysisHistory-library-footer']}
@@ -273,13 +291,13 @@
       </p>{/if}
   </LibraryPanel>
   <Modal
-    open={!!reanalysis.account}
+    open={canManage && !!reanalysis.account}
     title="処理済みメールを再解析"
     busy={reanalysis.status === 'saving' || reanalysis.status === 'loading'}
     canClose={() => !reanalysis.uncertain}
     onclose={() => reanalysisController.close()}
   >
-    {#if reanalysis.account}<ReanalysisConfirmation
+    {#if canManage && reanalysis.account}<ReanalysisConfirmation
         view={reanalysis}
         onConfirm={(value) => reanalysisController.confirm(value)}
         onStart={() => void reanalysisController.start()}
@@ -296,19 +314,19 @@
     {#if selected}<ImportExecutionDetail
         row={selected}
         {account}
-        onRetry={retry}
-        onStop={stop}
+        onRetry={canManage ? retry : undefined}
+        onStop={canManage ? stop : undefined}
         stopping={stopBusy}
         error={stopError}
       />{/if}
   </Modal>
   <Modal
-    open={!!retryTarget}
+    open={canManage && !!retryTarget}
     title="この履歴の失敗分を再試行"
     busy={retryBusy}
     onclose={() => (retryTarget = null)}
   >
-    {#if retryTarget}{#key retryTarget.id}<AnalysisStart
+    {#if canManage && retryTarget}{#key retryTarget.id}<AnalysisStart
           accounts={[source]}
           {requests}
           failedOnly
@@ -325,7 +343,7 @@
         />{/key}{/if}
   </Modal>
   <Modal
-    open={settingsOpen}
+    open={canManage && settingsOpen}
     title="取り込みの設定"
     busy={settingsBusy}
     onclose={() => {
@@ -333,7 +351,7 @@
       refresh();
     }}
   >
-    {#if settingsOpen}<MailAutomation
+    {#if canManage && settingsOpen}<MailAutomation
         account={source}
         onFrozen={(value) => (settingsBusy = value)}
         onRefresh={refresh}

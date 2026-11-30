@@ -731,47 +731,112 @@
                   }}
                 />{/key}
             </details>{/if}
-          <details class="mail-step mail-disconnect">
-            <summary>連携を解除</summary>
-            <p class="mail-help">
-              保存済みの資格情報と進行中の確認を無効化します。再接続には新しい接続情報が必要です。
-            </p>
-            {#if view.disconnectConfirmation}<p>
-                「{account.label}」の連携を解除します。
-              </p>
-              <label class="mail-confirm"
-                ><input
-                  type="checkbox"
-                  checked
-                  onchange={(event) =>
-                    controller?.confirmDisconnect(event.currentTarget.checked)}
-                />このアカウントの連携解除を確認しました</label
-              >
-              <div class="mail-actions">
+          {#if account.state === 'disconnected'}
+            <section class="mail-step" aria-label="接続設定の削除">
+              <h4>接続設定の削除</h4>
+              <ActionGroup>
                 <Button
+                  type="button"
                   wrap
-                  class={['mail-button', 'part-MailAccounts-mail-button']}
-                  disabled={busy}
-                  onclick={() => controller?.disconnect()}
-                  >確認した連携を解除する</Button
-                ><Button
-                  wrap
-                  class={['mail-button', 'part-MailAccounts-mail-button']}
-                  disabled={busy}
-                  onclick={() => controller?.confirmDisconnect(false)}
-                  >キャンセル</Button
+                  disabled={busy || view.uncertain}
+                  onclick={() => controller?.confirmRemoval(true)}
+                  >接続設定を削除</Button
                 >
-              </div>{:else}<Button
-                wrap
-                class={['mail-button', 'part-MailAccounts-mail-button']}
-                disabled={busy || account.state === 'disconnected'}
-                onclick={() => controller?.confirmDisconnect(true)}
-                >連携を解除する</Button
-              >{/if}
-          </details>
+                {#if view.error === 'conflict' || view.error === 'not_found'}
+                  <Button
+                    type="button"
+                    wrap
+                    disabled={busy}
+                    onclick={() => controller?.refresh()}
+                    >最新の状態に更新</Button
+                  >
+                {/if}
+              </ActionGroup>
+            </section>
+          {:else}<details class="mail-step mail-disconnect">
+              <summary>連携を解除</summary>
+              <p class="mail-help">
+                保存済みの資格情報と進行中の確認を無効化します。再接続には新しい接続情報が必要です。
+              </p>
+              {#if view.disconnectConfirmation}<p>
+                  「{account.label}」の連携を解除します。
+                </p>
+                <label class="mail-confirm"
+                  ><input
+                    type="checkbox"
+                    checked
+                    onchange={(event) =>
+                      controller?.confirmDisconnect(
+                        event.currentTarget.checked,
+                      )}
+                  />このアカウントの連携解除を確認しました</label
+                >
+                <div class="mail-actions">
+                  <Button
+                    wrap
+                    class={['mail-button', 'part-MailAccounts-mail-button']}
+                    disabled={busy}
+                    onclick={() => controller?.disconnect()}
+                    >確認した連携を解除する</Button
+                  ><Button
+                    wrap
+                    class={['mail-button', 'part-MailAccounts-mail-button']}
+                    disabled={busy}
+                    onclick={() => controller?.confirmDisconnect(false)}
+                    >キャンセル</Button
+                  >
+                </div>{:else}<Button
+                  wrap
+                  class={['mail-button', 'part-MailAccounts-mail-button']}
+                  disabled={busy}
+                  onclick={() => controller?.confirmDisconnect(true)}
+                  >連携を解除する</Button
+                >{/if}
+            </details>{/if}
         {/if}
       {/if}
     </div>
+  </Modal>
+  <Modal
+    open={view.removalConfirmation !== null}
+    title="接続設定を削除"
+    {busy}
+    size="compact"
+    onclose={() => controller?.confirmRemoval(false)}
+  >
+    {#if account && view.removalConfirmation}
+      <p>
+        「{account.label}」の接続設定を削除します。取り込み履歴、解析結果、登録済みのサブスクは引き続き確認できます。
+      </p>
+      {#if view.removalConfirmation.uncertain}
+        <p class="mail-feedback" role="alert">
+          削除結果を確認できませんでした。同じ削除操作を再試行できます。
+        </p>
+      {/if}
+      <ActionGroup spacing="before" align="end" stackOnMobile>
+        <Button
+          type="button"
+          wrap
+          disabled={busy}
+          onclick={() => controller?.confirmRemoval(false)}
+          >{view.removalConfirmation.uncertain
+            ? '接続一覧を確認して閉じる'
+            : 'キャンセル'}</Button
+        >
+        <Button
+          type="button"
+          wrap
+          variant="danger"
+          disabled={busy}
+          onclick={() => controller?.remove()}
+          >{busy
+            ? '削除中…'
+            : view.removalConfirmation.uncertain
+              ? '同じ削除操作を再試行'
+              : '確認して削除する'}</Button
+        >
+      </ActionGroup>
+    {/if}
   </Modal>
 </section>
 

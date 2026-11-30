@@ -19,7 +19,7 @@
   }: {
     page: ImportExecutionPage;
     onSelect: (row: ImportExecution) => void;
-    onRetry: (row: ImportExecution) => void;
+    onRetry?: (row: ImportExecution) => void;
   } = $props();
   const count = (value: number) => value.toLocaleString('ja-JP');
 </script>
@@ -89,9 +89,9 @@
                 onclick={() => onSelect(row)}
                 aria-label={`${processingDate(row.created_at)}の取り込み詳細`}
                 >詳細</Button
-              >{#if row.failed_count}<Button
+              >{#if row.failed_count && onRetry}<Button
                   wrap
-                  onclick={() => onRetry(row)}
+                  onclick={() => onRetry?.(row)}
                   aria-label={`${processingDate(row.created_at)}の失敗分を再試行`}
                   >再試行</Button
                 >{/if}</ActionGroup
@@ -102,7 +102,9 @@
   </DataTable>
 {:else}<div class="empty library-content">
     <h2>取り込み履歴はありません</h2>
-    <p>「取り込み設定」から対象期間を確認して開始できます。</p>
+    {#if onRetry}<p>
+        「取り込み設定」から対象期間を確認して開始できます。
+      </p>{/if}
   </div>{/if}
 
 <style>

@@ -19,9 +19,7 @@ func TestNotificationReviewMigrationSeedsBaselineAndPreservesSettings(t *testing
 	first := notificationReviewResult(t, f, now.Add(-48*time.Hour), ai.Event{Service: "Old", EventType: "renewal", Amount: autoPtr("10.00")})
 	provider := automationMigrationProvider(t, r.pool)
 	down, err := provider.DownTo(ctx, 50)
-	if err != nil || len(down) != 1 || down[0].Direction != "down" || down[0].Source.Version != 51 {
-		t.Fatal(down, err)
-	}
+	assertMigrationRange(t, down, err, latestMigrationVersion, 51)
 	p := notifications.DefaultPreferences()
 	p.Version = 2
 	p.EmailOptIn = true
@@ -39,10 +37,10 @@ func TestNotificationReviewMigrationSeedsBaselineAndPreservesSettings(t *testing
 		t.Fatal(err)
 	}
 	up, err := provider.Up(ctx)
-	assertMigrationRange(t, up, err, 51, 51)
+	assertMigrationRange(t, up, err, 51, latestMigrationVersion)
 	var version int64
 	var auditAfter string
-	if err = r.pool.QueryRow(ctx, `SELECT (SELECT max(version_id) FROM goose_db_version WHERE is_applied),snapshot::text FROM notification_preferences_audit WHERE owner_id=$1`, f.owner).Scan(&version, &auditAfter); err != nil || version != 51 || auditBefore != auditAfter {
+	if err = r.pool.QueryRow(ctx, `SELECT (SELECT max(version_id) FROM goose_db_version WHERE is_applied),snapshot::text FROM notification_preferences_audit WHERE owner_id=$1`, f.owner).Scan(&version, &auditAfter); err != nil || version != latestMigrationVersion || auditBefore != auditAfter {
 		t.Fatal(version, auditBefore, auditAfter, err)
 	}
 	settings, err := r.NotificationSettings(ctx, f.owner)

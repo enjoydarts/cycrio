@@ -34,11 +34,11 @@ func (r *MailAccountRepository) beginOwned(ctx context.Context, owner string) (p
 	return tx, nil
 }
 
-const mailAccountColumns = `id,provider,label,state,version,credential_version,checked_at,last_error,created_at,updated_at,host,port`
+const mailAccountColumns = `id,provider,label,state,version,credential_version,checked_at,last_error,created_at,updated_at,host,port,removed_at`
 
 func scanMailAccount(row pgx.Row) (mailaccounts.Account, error) {
 	var a mailaccounts.Account
-	err := row.Scan(&a.ID, &a.Provider, &a.Label, &a.State, &a.Version, &a.CredentialVersion, &a.CheckedAt, &a.LastError, &a.CreatedAt, &a.UpdatedAt, &a.Host, &a.Port)
+	err := row.Scan(&a.ID, &a.Provider, &a.Label, &a.State, &a.Version, &a.CredentialVersion, &a.CheckedAt, &a.LastError, &a.CreatedAt, &a.UpdatedAt, &a.Host, &a.Port, &a.RemovedAt)
 	a.Folders = []mailaccounts.Folder{}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, mailaccounts.ErrNotFound
@@ -49,13 +49,16 @@ func scanMailAccount(row pgx.Row) (mailaccounts.Account, error) {
 	return a, nil
 }
 func lockMailAccount(ctx context.Context, tx pgx.Tx, owner, id string, expected int64) (mailaccounts.Account, error) {
-	a, err := scanMailAccount(tx.QueryRow(ctx, `SELECT `+mailAccountColumns+` FROM mail_accounts WHERE id=$1 AND owner_id=$2 FOR UPDATE`, id, owner))
+	a, err := scanMailAccount(tx.QueryRow(ctx, `SELECT `+mailAccountColumns+` FROM mail_accounts WHERE id=$1 AND owner_id=$2 AND removed_at IS NULL FOR UPDATE`, id, owner))
 	if err == nil && a.Version != expected {
 		return a, mailaccounts.ErrConflict
 	}
 	return a, err
 }
 func fillMailAccount(ctx context.Context, tx pgx.Tx, a *mailaccounts.Account) error {
+	if a.RemovedAt != nil {
+		return nil
+	}
 	rows, err := tx.Query(ctx, `SELECT id,name,delimiter,selectable,available,selected,display_name FROM mail_account_folders WHERE account_id=$1 ORDER BY display_name,name,id`, a.ID)
 	if err != nil {
 		return diagnostics.Wrap(mailaccounts.ErrUnavailable, err)
@@ -82,12 +85,18 @@ func fillMailAccount(ctx context.Context, tx pgx.Tx, a *mailaccounts.Account) er
 	return nil
 }
 func (r *MailAccountRepository) List(ctx context.Context, owner string) ([]mailaccounts.Account, error) {
+	return r.list(ctx, owner, false)
+}
+func (r *MailAccountRepository) ListHistory(ctx context.Context, owner string) ([]mailaccounts.Account, error) {
+	return r.list(ctx, owner, true)
+}
+func (r *MailAccountRepository) list(ctx context.Context, owner string, includeRemoved bool) ([]mailaccounts.Account, error) {
 	tx, err := r.beginOwned(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT `+mailAccountColumns+` FROM mail_accounts WHERE owner_id=$1 ORDER BY created_at,id`, owner)
+	rows, err := tx.Query(ctx, `SELECT `+mailAccountColumns+` FROM mail_accounts WHERE owner_id=$1 AND ($2 OR removed_at IS NULL) ORDER BY created_at,id`, owner, includeRemoved)
 	if err != nil {
 		return nil, diagnostics.Wrap(mailaccounts.ErrUnavailable, err)
 	}
@@ -176,7 +185,7 @@ func (r *MailAccountRepository) save(ctx context.Context, owner, id string, expe
 			return mailaccounts.Account{}, mailaccounts.ErrConflict
 		}
 		var count int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM mail_accounts WHERE owner_id=$1`, owner).Scan(&count); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM mail_accounts WHERE owner_id=$1 AND removed_at IS NULL`, owner).Scan(&count); err != nil {
 			return mailaccounts.Account{}, diagnostics.Wrap(mailaccounts.ErrUnavailable, err)
 		}
 		if count >= 10 {
@@ -231,4 +240,35 @@ func (r *MailAccountRepository) Disconnect(ctx context.Context, owner, id string
 		}
 	}
 	return completeMailAccount(ctx, tx, owner, id, "account_disconnected", expected+1)
+}
+
+func (r *MailAccountRepository) Remove(ctx context.Context, owner, id string, expected int64) error {
+	tx, err := r.beginOwned(ctx, owner)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	account, err := scanMailAccount(tx.QueryRow(ctx, `SELECT `+mailAccountColumns+` FROM mail_accounts WHERE id=$1 AND owner_id=$2 FOR UPDATE`, id, owner))
+	if err != nil {
+		return err
+	}
+	if account.RemovedAt != nil && account.Version-1 == expected {
+		return nil
+	}
+	if account.RemovedAt != nil || account.State != "disconnected" || account.Version != expected {
+		return mailaccounts.ErrConflict
+	}
+	if _, err := tx.Exec(ctx, `UPDATE mail_account_credentials SET key_id=NULL,ciphertext=NULL,state='disabled' WHERE owner_id=$1 AND account_id=$2`, owner, id); err != nil {
+		return diagnostics.Wrap(mailaccounts.ErrUnavailable, err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE mail_accounts SET host='',port=0,removed_at=now(),updated_at=now(),version=version+1 WHERE owner_id=$1 AND id=$2`, owner, id); err != nil {
+		return diagnostics.Wrap(mailaccounts.ErrUnavailable, err)
+	}
+	if err := auditMail(ctx, tx, owner, id, "account_removed", expected+1); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return diagnostics.Wrap(mailaccounts.ErrUnavailable, err)
+	}
+	return nil
 }

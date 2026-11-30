@@ -43,12 +43,22 @@ type mailFixture struct {
 	err                   error
 	folders               mailaccounts.FolderInput
 	saved                 mailaccounts.SaveInput
+	removedVersion        int64
 }
 
 func (f *mailFixture) seen(owner, id string) { f.calls++; f.owner = owner; f.account = id }
 func (f *mailFixture) List(_ context.Context, owner string) ([]mailaccounts.Account, error) {
 	f.seen(owner, "")
 	return nil, f.err
+}
+func (f *mailFixture) ListHistory(_ context.Context, owner string) ([]mailaccounts.Account, error) {
+	f.seen(owner, "")
+	return []mailaccounts.Account{{ID: "historical-account"}}, f.err
+}
+func (f *mailFixture) Remove(_ context.Context, owner, id string, version int64) error {
+	f.seen(owner, id)
+	f.removedVersion = version
+	return f.err
 }
 func (f *mailFixture) Save(_ context.Context, owner, id string, input mailaccounts.SaveInput) (mailaccounts.Account, error) {
 	f.seen(owner, id)
@@ -108,6 +118,37 @@ func mailHandler(f *mailFixture, role *string, denied *bool) http.Handler {
 		}
 		return database.Principal{ID: "server-selected-owner", Role: *role}, nil
 	}, func(context.Context) error { return nil }, WithMailAccounts(f))
+}
+
+func TestMailAccountRemovalRoutes(t *testing.T) {
+	fixture := &mailFixture{}
+	role, denied := "user", false
+	handler := mailHandler(fixture, &role, &denied)
+	remove := func(body, token string, status int) {
+		t.Helper()
+		w := credentialRequest(handler, "DELETE", "/v1/mail/accounts/account", body, token, "http://localhost:3100", "application/json")
+		if w.Code != status {
+			t.Fatalf("delete status=%d, expected %d: %s", w.Code, status, w.Body.String())
+		}
+		if status == 200 && strings.TrimSpace(w.Body.String()) != `{"id":"account"}` {
+			t.Fatalf("unexpected deletion response: %s", w.Body.String())
+		}
+	}
+	remove(`{"expected_version":2,"confirmed":true}`, "Bearer valid", 200)
+	if fixture.owner != "server-selected-owner" || fixture.account != "account" || fixture.removedVersion != 2 {
+		t.Fatalf("request did not retain owner, account and expected version: %+v", fixture)
+	}
+	remove(`{"expected_version":2,"confirmed":true}`, "", 401)
+	remove(`{"expected_version":2,"confirmed":false}`, "Bearer valid", 400)
+	remove(`{"expected_version":2}`, "Bearer valid", 400)
+	remove(`{"expected_version":2,"confirmed":true,"owner_id":"other"}`, "Bearer valid", 400)
+	if fixture.calls != 1 {
+		t.Fatalf("invalid removal reached the service: %d", fixture.calls)
+	}
+	w := credentialRequest(handler, "GET", "/v1/mail/accounts/history", "", "Bearer valid", "http://localhost:3100", "application/json")
+	if w.Code != 200 || fixture.calls != 2 || fixture.owner != "server-selected-owner" || !strings.Contains(w.Body.String(), `"id":"historical-account"`) {
+		t.Fatalf("history did not use the current owner: %d %s", w.Code, w.Body.String())
+	}
 }
 func TestMailRoutesBindCurrentOwnerForOrdinaryUsersAndAdministrators(t *testing.T) {
 	for _, route := range []struct {

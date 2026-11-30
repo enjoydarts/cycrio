@@ -4,7 +4,7 @@
   import ActionLink from './ActionLink.svelte';
   import Button from './Button.svelte';
   import ActionGroup from './ActionGroup.svelte';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { page } from '$app/state';
   import { goto, beforeNavigate } from '$app/navigation';
   import { PUBLIC_API_BASE_URL } from '$app/env/public';
@@ -67,6 +67,7 @@
     $state<ReturnType<typeof createFeed<CandidatePage, CandidateFilter>>>();
   let abort: AbortController | undefined,
     disposed = false;
+  let deferredAccounts: MailAccount[] | undefined;
   let sourceController = $state<ReturnType<typeof createCandidateSourceLink>>();
   let sourceView = $state<CandidateSourceView>({
     status: 'idle',
@@ -88,6 +89,8 @@
   const account = $derived(page.url.searchParams.get('account_id') ?? '');
   const currentAccount = $derived(accounts.find((a) => a.id === account));
   const filter = $derived(candidateFilter(page.url));
+  const accountLabel = (item: MailAccount) =>
+    item.removed_at ? `${item.label}（接続設定を削除済み）` : item.label;
   function link(offset = 0, id = account) {
     return listURL(page.url, {
       tab: history ? 'history' : 'attention',
@@ -99,6 +102,7 @@
     selected = null;
     listSelection = [];
     bulkCandidates = [];
+    deferredAccounts = undefined;
     selectAllAbort?.abort();
     drafts.clear();
     sourceController?.dispose();
@@ -119,18 +123,33 @@
     initialAction = null;
     consumeSource();
   }
+  function applyAccounts(next: MailAccount[]) {
+    deferredAccounts = undefined;
+    accounts = next;
+    loadedAccounts = true;
+  }
+  function historyBusyChanged(value: boolean) {
+    busy = value;
+    if (!value && deferredAccounts) applyAccounts(deferredAccounts);
+  }
   async function loadAccounts() {
     abort?.abort();
-    abort = new AbortController();
+    const request = new AbortController();
+    abort = request;
     accountError = false;
     try {
-      const next = await session.mailAPI.list(session.token, abort.signal);
-      if (!disposed) {
-        accounts = next;
-        loadedAccounts = true;
+      const next = await session.mailAPI.listHistory(
+        session.token,
+        request.signal,
+      );
+      await tick();
+      if (!disposed && !request.signal.aborted) {
+        // Keep a pending operation's recovery dialog available until it can close.
+        if (history && busy) deferredAccounts = next;
+        else applyAccounts(next);
       }
     } catch (e) {
-      if (disposed) return;
+      if (disposed || request.signal.aborted) return;
       accountError = true;
       if (
         e instanceof ApiError &&
@@ -283,6 +302,9 @@
 </script>
 
 <svelte:window
+  onfocus={() => {
+    if (history && !busy) void loadAccounts();
+  }}
   onbeforeunload={(event) => {
     if (busy) {
       event.preventDefault();
@@ -296,14 +318,25 @@
     title={history ? (currentAccount?.label ?? 'メールを選択') : '確認が必要'}
     eyebrow={history ? 'MAIL IMPORT' : 'REVIEW'}
   >
-    {#snippet action()}{#if history && currentAccount}<ActionLink
+    {#snippet action()}
+      {#if !history || currentAccount}
+        <ActionLink wrap class={['button']} href="/analysis?tab=history"
+          >{history ? '取り込み履歴の一覧' : '取り込み履歴'}</ActionLink
+        >
+      {/if}
+      {#if !history}
+        <ActionLink wrap class={['button']} href="/import"
+          >メールを取り込む</ActionLink
+        >
+      {:else if currentAccount && !currentAccount.removed_at}
+        <ActionLink
           wrap
           class={['button']}
           href={`/settings/mail?account_id=${currentAccount.id}`}
           >接続設定</ActionLink
-        >{:else if !history}<ActionLink wrap class={['button']} href="/import"
-          >メールを取り込む</ActionLink
-        >{/if}{/snippet}
+        >
+      {/if}
+    {/snippet}
   </LibraryHeader>
   {#if notice}<p class="notice" role="status">{notice}</p>{/if}
   {#if !history && sourceTarget.invalid}<p class="notice" role="alert">
@@ -340,7 +373,8 @@
     {#if currentAccount}{#key currentAccount.id}<AnalysisHistory
           account={currentAccount.id}
           accounts={[currentAccount]}
-          onBusyChange={(value) => (busy = value)}
+          onRefreshAccount={loadAccounts}
+          onBusyChange={historyBusyChanged}
         />{/key}
     {:else}<LibraryPanel
         ><div class="library-content">
@@ -349,13 +383,13 @@
             取り込み状況と履歴は、メール接続ごとに確認できます。
           </p>
           <ul class="compact-list">
-            {#each accounts as item}<li>
+            {#each accounts as item (item.id)}<li>
                 <a class="account-choice" href={link(0, item.id)}
                   ><BrandIcon
                     provider={item.provider}
                     host={item.host}
                     size="small"
-                  />{item.label}</a
+                  />{accountLabel(item)}</a
                 >
               </li>{/each}
           </ul>
@@ -375,8 +409,8 @@
             value={account}
             onchange={(e) => goto(link(0, e.currentTarget.value))}
             ><option value="">すべてのメール接続</option
-            >{#each accounts as item}<option value={item.id}
-                >{item.label}</option
+            >{#each accounts as item (item.id)}<option value={item.id}
+                >{accountLabel(item)}</option
               >{/each}</select
           ></label
         ><Button wrap onclick={() => controller?.load(filter)}>更新</Button>

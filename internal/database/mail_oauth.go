@@ -69,8 +69,9 @@ func (r *MailOAuthRepository) SavePending(ctx context.Context, hash, browser str
 	defer tx.Rollback(ctx)
 	var owner, provider string
 	var version int64
-	e = tx.QueryRow(ctx, `SELECT owner_id,provider,version FROM mail_accounts WHERE id=$1 FOR UPDATE`, p.AccountID).Scan(&owner, &provider, &version)
-	if e == nil && (owner != p.OwnerID) {
+	var removed bool
+	e = tx.QueryRow(ctx, `SELECT owner_id,provider,version,removed_at IS NOT NULL FROM mail_accounts WHERE id=$1 FOR UPDATE`, p.AccountID).Scan(&owner, &provider, &version, &removed)
+	if e == nil && (owner != p.OwnerID || removed) {
 		return mailaccounts.ErrNotFound
 	}
 	if e == nil && (version != p.ExpectedVersion || provider != p.Provider) {
@@ -144,8 +145,15 @@ func (r *MailOAuthRepository) ConsumePending(ctx context.Context, provider, hash
 	if p.OwnerID != owner || p.Provider != provider {
 		return mailoauth.Pending{}, mailaccounts.ErrUnavailable
 	}
+	var removed bool
+	if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mail_accounts WHERE owner_id=$1 AND id=$2 AND removed_at IS NOT NULL)`, owner, p.AccountID).Scan(&removed); e != nil {
+		return mailoauth.Pending{}, diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
+	}
 	if diagnosticErr := tx.Commit(ctx); diagnosticErr != nil {
 		return mailoauth.Pending{}, diagnostics.Wrap(mailaccounts.ErrUnavailable, diagnosticErr)
+	}
+	if removed {
+		return mailoauth.Pending{}, mailaccounts.ErrNotFound
 	}
 	return p, nil
 }

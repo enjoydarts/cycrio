@@ -43,6 +43,11 @@ export type MailView = {
   success: string | null;
   uncertain: boolean;
   disconnectConfirmation: { id: string; version: number } | null;
+  removalConfirmation: {
+    id: string;
+    version: number;
+    uncertain: boolean;
+  } | null;
 };
 export const emptyMailView = (): MailView => ({
   oauthProviders: [],
@@ -54,6 +59,7 @@ export const emptyMailView = (): MailView => ({
   success: null,
   uncertain: false,
   disconnectConfirmation: null,
+  removalConfirmation: null,
 });
 export const probePending = (probe: MailProbe | null | undefined) =>
   !!probe && ['queued', 'leased', 'running'].includes(probe.state);
@@ -157,6 +163,12 @@ export function createMailController(
         status: 'ready',
         accounts,
         oauthProviders,
+        removalConfirmation:
+          account?.state === 'disconnected' &&
+          account.id === view.removalConfirmation?.id &&
+          account.version === view.removalConfirmation.version
+            ? view.removalConfirmation
+            : null,
         form:
           account && !view.form?.credentialsDirty && !view.form?.foldersDirty
             ? draft(account)
@@ -186,6 +198,7 @@ export function createMailController(
           success: message,
           uncertain: false,
           disconnectConfirmation: null,
+          removalConfirmation: null,
         });
       }
     } catch (error) {
@@ -208,6 +221,7 @@ export function createMailController(
         success: null,
         uncertain: false,
         disconnectConfirmation: null,
+        removalConfirmation: null,
         status: 'ready',
       });
     },
@@ -225,6 +239,7 @@ export function createMailController(
         success: null,
         uncertain: pending !== null,
         disconnectConfirmation: null,
+        removalConfirmation: null,
       });
     },
     newAccount() {
@@ -251,6 +266,7 @@ export function createMailController(
         success: null,
         uncertain: false,
         disconnectConfirmation: null,
+        removalConfirmation: null,
       });
     },
     chooseService(id: string) {
@@ -316,6 +332,7 @@ export function createMailController(
         error: null,
         success: null,
         disconnectConfirmation: null,
+        removalConfirmation: null,
       });
     },
     async save() {
@@ -539,6 +556,77 @@ export function createMailController(
           api.disconnect(confirmation.id, confirmation.version, token, signal),
         '連携を解除しました。再接続する場合は新しい接続情報を入力してください。',
       );
+    },
+    async confirmRemoval(confirmed: boolean) {
+      if (!allowed() || mutating) return;
+      if (!confirmed) {
+        const confirmation = view.removalConfirmation;
+        if (!confirmation) return;
+        if (confirmation.uncertain) {
+          await refresh();
+          if (view.status !== 'ready') return;
+        }
+        publish({ removalConfirmation: null, error: null });
+        return;
+      }
+      const account = selected();
+      if (view.uncertain || account?.state !== 'disconnected') return;
+      publish({
+        removalConfirmation: {
+          id: account.id,
+          version: account.version,
+          uncertain: false,
+        },
+        error: null,
+        success: null,
+      });
+    },
+    async remove() {
+      const confirmation = view.removalConfirmation;
+      const account = selected();
+      if (
+        !allowed() ||
+        mutating ||
+        !confirmation ||
+        account?.state !== 'disconnected' ||
+        account.id !== confirmation.id ||
+        account.version !== confirmation.version
+      )
+        return;
+      mutating = true;
+      const { seq, signal } = begin();
+      publish({ status: 'saving', error: null, success: null });
+      try {
+        await api.remove(confirmation.id, confirmation.version, token, signal);
+        if (current(seq)) {
+          pending = null;
+          uncertainRequests.delete(account.id);
+          publish({
+            accounts: view.accounts.filter((a) => a.id !== account.id),
+            status: 'ready',
+            selected: null,
+            form: null,
+            success: '接続設定を削除しました。',
+            uncertain: false,
+            disconnectConfirmation: null,
+            removalConfirmation: null,
+          });
+        }
+      } catch (error) {
+        if (current(seq)) {
+          const uncertain =
+            !(error instanceof ApiError) ||
+            error.code === 'dependency_unavailable';
+          publish({
+            removalConfirmation: uncertain
+              ? { ...confirmation, uncertain }
+              : null,
+          });
+        }
+        failed(error, seq);
+      } finally {
+        mutating = false;
+      }
     },
     dispose() {
       disposed = true;

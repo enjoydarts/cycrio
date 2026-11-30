@@ -18,6 +18,7 @@ func TestSubscriptionsAccountFilterOwnershipHistoryAndPagination(t *testing.T) {
 	ctx := context.Background()
 	repo := NewSubscriptionRepository(f.runtime.pool)
 	result := subscriptionResult(t, f, 3)
+	firstAccountResult := result
 	create := func(name string, index *int) subscriptions.Subscription {
 		t.Helper()
 		in := subscriptionInput()
@@ -67,9 +68,22 @@ func TestSubscriptionsAccountFilterOwnershipHistoryAndPagination(t *testing.T) {
 	}
 	result = secondResult
 	create("Gamma", &one)
-	// Disconnecting a connection must preserve its historical library and sources.
-	if _, err := f.runtime.pool.Exec(ctx, `UPDATE mail_accounts SET state='disconnected' WHERE id=$1`, f.account); err != nil {
+	// Removing a disconnected connection preserves its historical library and sources.
+	accounts := NewMailAccountRepository(f.runtime.pool)
+	disconnected, err := accounts.Disconnect(ctx, f.owner, f.account, 1)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if err := accounts.Remove(ctx, f.owner, f.account, disconnected.Version); err != nil {
+		t.Fatal(err)
+	}
+	processing := NewMailProcessingRepository(f.runtime.pool)
+	results, err := processing.Results(ctx, f.owner, f.account)
+	if err != nil || len(results) != 1 || results[0].ID != firstAccountResult {
+		t.Fatal("published analysis results lost after connection removal", results, err)
+	}
+	if _, err := automationMigrationProvider(t, f.runtime.pool).DownTo(ctx, 51); err == nil || !strings.Contains(err.Error(), "Cannot reverse mail account removals") {
+		t.Fatal("rollback could expose a removed connection", err)
 	}
 	filter := subscriptions.Filter{AccountID: strings.ToUpper(f.account), Sort: "service", Limit: 1, Offset: 1}
 	page, err := repo.List(ctx, f.owner, filter)

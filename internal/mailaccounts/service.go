@@ -68,6 +68,16 @@ func (s *Service) List(ctx context.Context, owner string) ([]Account, error) {
 	}
 	return items, safeError(err)
 }
+func (s *Service) ListHistory(ctx context.Context, owner string) ([]Account, error) {
+	if !validID(owner) {
+		return nil, ErrInvalid
+	}
+	items, err := s.repository.ListHistory(ctx, owner)
+	if items == nil && err == nil {
+		items = []Account{}
+	}
+	return items, safeError(err)
+}
 func (s *Service) Save(ctx context.Context, owner, id string, in SaveInput) (Account, error) {
 	label, ok := validSave(owner, id, in)
 	if !ok {
@@ -101,6 +111,12 @@ func (s *Service) Disconnect(ctx context.Context, owner, id string, expected int
 	}
 	a, err := s.repository.Disconnect(ctx, owner, id, expected)
 	return a, safeError(err)
+}
+func (s *Service) Remove(ctx context.Context, owner, id string, expected int64) error {
+	if !validOwned(owner, id, expected) || expected == 0 {
+		return ErrInvalid
+	}
+	return safeError(s.repository.Remove(ctx, owner, id, expected))
 }
 func (s *Service) RequestProbe(ctx context.Context, owner, id string, in ProbeInput) (Probe, error) {
 	if !validOwned(owner, id, in.ExpectedVersion) || !validID(in.RequestID) {

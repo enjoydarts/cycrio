@@ -44,6 +44,7 @@ export type MailAccount = {
   last_error: ProbeError;
   created_at: string;
   updated_at: string;
+  removed_at?: string;
   latest_probe: MailProbe | null;
   folders: MailFolder[];
 };
@@ -162,6 +163,8 @@ function parseAccount(value: unknown): MailAccount {
     !reason(value.last_error) ||
     !timestamp(value.created_at) ||
     !timestamp(value.updated_at) ||
+    (value.removed_at !== undefined &&
+      (!timestamp(value.removed_at) || value.state !== 'disconnected')) ||
     !Array.isArray(value.folders)
   )
     return invalid();
@@ -171,7 +174,7 @@ function parseAccount(value: unknown): MailAccount {
   return {
     id: value.id,
     provider: value.provider as MailAccount['provider'],
-    ...(value.provider === 'imap'
+    ...(value.provider === 'imap' && value.removed_at === undefined
       ? {
           host: value.host as string | undefined,
           port: value.port as number | undefined,
@@ -185,12 +188,30 @@ function parseAccount(value: unknown): MailAccount {
     last_error: value.last_error,
     created_at: value.created_at,
     updated_at: value.updated_at,
+    ...(typeof value.removed_at === 'string'
+      ? { removed_at: value.removed_at }
+      : {}),
     latest_probe:
       value.latest_probe === null
         ? null
         : parseProbe(value.latest_probe, value.id),
     folders,
   };
+}
+function parseAccounts(body: unknown, history: boolean): MailAccount[] {
+  if (
+    !record(body) ||
+    !Array.isArray(body.accounts) ||
+    (!history && body.accounts.length > 10)
+  )
+    return invalid();
+  const accounts = body.accounts.map(parseAccount);
+  if (
+    new Set(accounts.map((a) => a.id)).size !== accounts.length ||
+    (!history && accounts.some((a) => a.removed_at))
+  )
+    return invalid();
+  return accounts;
 }
 export function createMailAPI(base: string, fetcher: typeof fetch = fetch) {
   async function request(
@@ -244,7 +265,7 @@ export function createMailAPI(base: string, fetcher: typeof fetch = fetch) {
   };
   const accountResult = (body: unknown, id: string) => {
     const result = parseAccount(body);
-    if (result.id !== id) return invalid();
+    if (result.id !== id || result.removed_at) return invalid();
     return result;
   };
   return {
@@ -326,17 +347,13 @@ export function createMailAPI(base: string, fetcher: typeof fetch = fetch) {
       token: TokenProvider,
       signal?: AbortSignal,
     ): Promise<MailAccount[]> {
-      const body = await request('', token, signal);
-      if (
-        !record(body) ||
-        !Array.isArray(body.accounts) ||
-        body.accounts.length > 10
-      )
-        return invalid();
-      const accounts = body.accounts.map(parseAccount);
-      if (new Set(accounts.map((a) => a.id)).size !== accounts.length)
-        return invalid();
-      return accounts;
+      return parseAccounts(await request('', token, signal), false);
+    },
+    async listHistory(
+      token: TokenProvider,
+      signal?: AbortSignal,
+    ): Promise<MailAccount[]> {
+      return parseAccounts(await request('/history', token, signal), true);
     },
     async save(
       id: string,
@@ -377,6 +394,18 @@ export function createMailAPI(base: string, fetcher: typeof fetch = fetch) {
         }),
         id,
       );
+    },
+    async remove(
+      id: string,
+      expected_version: number,
+      token: TokenProvider,
+      signal?: AbortSignal,
+    ): Promise<void> {
+      const body = await request(path(id), token, signal, 'DELETE', {
+        expected_version,
+        confirmed: true,
+      });
+      if (!record(body) || body.id !== id) return invalid();
     },
     async requestProbe(
       id: string,
@@ -421,5 +450,8 @@ export function createMailAPI(base: string, fetcher: typeof fetch = fetch) {
   };
 }
 type CompleteMailAPI = ReturnType<typeof createMailAPI>;
-export type MailAPI = Omit<CompleteMailAPI, 'oauthProviders' | 'startOAuth'> &
+export type MailAPI = Omit<
+  CompleteMailAPI,
+  'listHistory' | 'oauthProviders' | 'startOAuth'
+> &
   Partial<Pick<CompleteMailAPI, 'oauthProviders' | 'startOAuth'>>;

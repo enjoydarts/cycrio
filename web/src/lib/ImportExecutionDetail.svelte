@@ -21,8 +21,8 @@
   }: {
     row: ImportExecution;
     account: string;
-    onRetry: (row: ImportExecution) => void;
-    onStop: (row: ImportExecution) => void;
+    onRetry?: (row: ImportExecution) => void;
+    onStop?: (row: ImportExecution) => void;
     stopping?: boolean;
     error?: string | null;
   } = $props();
@@ -73,18 +73,18 @@
       class={['button primary']}
       href={`/analysis?tab=attention&account_id=${account}`}
       >このメール接続の候補を確認</ActionLink
-    >{#if row.failed_count}<Button
+    >{#if row.failed_count && onRetry}<Button
         wrap
         disabled={stopping}
-        onclick={() => onRetry(row)}>この履歴の失敗分を再試行</Button
-      >{/if}{#if row.active_run_id}<Button
+        onclick={() => onRetry?.(row)}>この履歴の失敗分を再試行</Button
+      >{/if}{#if row.active_run_id && onStop}<Button
         wrap
         disabled={stopping}
-        onclick={() => onStop(row)}
+        onclick={() => onStop?.(row)}
         >{stopping ? '停止中…' : '実行中の処理を停止'}</Button
       >{/if}
   </ActionGroup>
-  {#if row.active_run_id}<p class="muted">
+  {#if row.active_run_id && onStop}<p class="muted">
       停止すると、まだ送信していない処理を止めます。送信済みの処理には料金が発生する場合があります。継続する自動取り込みの停止は「取り込み設定」から行えます。
     </p>{/if}
   {#if row.unknown_count}<p class="muted">

@@ -25,6 +25,8 @@ declare global {
       ownerGeneration?: number;
       switchNotificationOwner?: () => void;
       releaseOldNotification?: () => void;
+      deferMailHistory?: boolean;
+      releaseMailHistory?: () => void;
       pushCalls?: string[];
       pushActive?: boolean;
       pushStoredBeforeConfirm?: boolean;

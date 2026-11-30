@@ -45,6 +45,7 @@ type Account struct {
 	LastError         string     `json:"last_error"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at"`
+	RemovedAt         *time.Time `json:"removed_at,omitempty"`
 	LatestProbe       *Probe     `json:"latest_probe"`
 	Folders           []Folder   `json:"folders"`
 }
@@ -101,8 +102,10 @@ type Work struct {
 }
 type Repository interface {
 	List(context.Context, string) ([]Account, error)
+	ListHistory(context.Context, string) ([]Account, error)
 	Save(context.Context, string, string, int64, string, CredentialVersion) (Account, error)
 	Disconnect(context.Context, string, string, int64) (Account, error)
+	Remove(context.Context, string, string, int64) error
 	RequestProbe(context.Context, string, string, ProbeInput) (Probe, error)
 	Probe(context.Context, string, string, string) (Probe, error)
 	SaveFolders(context.Context, string, string, FolderInput) (Account, error)

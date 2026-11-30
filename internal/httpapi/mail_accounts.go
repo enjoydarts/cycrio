@@ -13,8 +13,10 @@ import (
 
 type MailAccountService interface {
 	List(context.Context, string) ([]mailaccounts.Account, error)
+	ListHistory(context.Context, string) ([]mailaccounts.Account, error)
 	Save(context.Context, string, string, mailaccounts.SaveInput) (mailaccounts.Account, error)
 	Disconnect(context.Context, string, string, int64) (mailaccounts.Account, error)
+	Remove(context.Context, string, string, int64) error
 	RequestProbe(context.Context, string, string, mailaccounts.ProbeInput) (mailaccounts.Probe, error)
 	Probe(context.Context, string, string, string) (mailaccounts.Probe, error)
 	SaveFolders(context.Context, string, string, mailaccounts.FolderInput) (mailaccounts.Account, error)
@@ -44,14 +46,38 @@ func registerMailAccounts(mux *http.ServeMux, service MailAccountService, protec
 			writeJSON(w, status, value)
 		}))
 	}
-	register("GET /v1/mail/accounts", 200, func(_ http.ResponseWriter, r *http.Request, owner string) (any, error) {
-		accounts, err := service.List(r.Context(), owner)
+	list := func(accounts []mailaccounts.Account, err error) (any, error) {
 		if accounts == nil {
 			accounts = []mailaccounts.Account{}
 		}
 		return struct {
 			Accounts []mailaccounts.Account `json:"accounts"`
 		}{accounts}, err
+	}
+	register("GET /v1/mail/accounts", 200, func(_ http.ResponseWriter, r *http.Request, owner string) (any, error) {
+		return list(service.List(r.Context(), owner))
+	})
+	register("GET /v1/mail/accounts/history", 200, func(_ http.ResponseWriter, r *http.Request, owner string) (any, error) {
+		return list(service.ListHistory(r.Context(), owner))
+	})
+	register("DELETE /v1/mail/accounts/{id}", 200, func(w http.ResponseWriter, r *http.Request, owner string) (any, error) {
+		var input struct {
+			ExpectedVersion int64 `json:"expected_version"`
+			Confirmed       bool  `json:"confirmed"`
+		}
+		if err := readAdminJSON(w, r, &input, "expected_version", "confirmed"); err != nil {
+			return nil, err
+		}
+		if !input.Confirmed {
+			return nil, mailaccounts.ErrInvalid
+		}
+		id := r.PathValue("id")
+		if err := service.Remove(r.Context(), owner, id, input.ExpectedVersion); err != nil {
+			return nil, err
+		}
+		return struct {
+			ID string `json:"id"`
+		}{id}, nil
 	})
 	register("PUT /v1/mail/accounts/{id}", 200, func(w http.ResponseWriter, r *http.Request, owner string) (any, error) {
 		var input mailaccounts.SaveInput

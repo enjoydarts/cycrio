@@ -78,7 +78,7 @@ func (r *OverviewRepository) Read(ctx context.Context, owner string) (overview.R
 	if diagnosticErr := tx.QueryRow(ctx, candidateCTE+`SELECT count(*) FROM candidate_groups`, owner, "").Scan(&out.AttentionMessages); diagnosticErr != nil {
 		return out, diagnostics.Wrap(overview.ErrUnavailable, diagnosticErr)
 	}
-	rows, err = tx.Query(ctx, `SELECT id,label,state FROM mail_accounts WHERE owner_id=$1 ORDER BY created_at,id`, owner)
+	rows, err = tx.Query(ctx, `SELECT id,label,state FROM mail_accounts WHERE owner_id=$1 AND removed_at IS NULL ORDER BY created_at,id`, owner)
 	if err != nil {
 		return out, diagnostics.Wrap(overview.ErrUnavailable, err)
 	}

@@ -13,6 +13,7 @@ function setup(overrides: Partial<MailAPI> = {}) {
     list: async () => [account()],
     save: async () => account({ version: 2 }),
     disconnect: async () => account({ state: 'disconnected', version: 2 }),
+    remove: async () => {},
     requestProbe: async () => probe(),
     probe: async () => probe(),
     saveFolders: async () => account({ version: 2 }),
@@ -491,6 +492,127 @@ test('disconnect requires explicit confirmation for exact account version', asyn
   c.confirmDisconnect(true);
   await c.disconnect();
   assert.equal(calls, 1);
+});
+
+test('only a confirmed disconnected account can be removed and is cleared from selection', async () => {
+  const writes: [string, number][] = [];
+  const { controller: c } = setup({
+    list: async () => [
+      account({ state: 'disconnected', version: 3 }),
+      account({ id: ids.other, state: 'ready' }),
+    ],
+    remove: async (id: string, version: number) => {
+      writes.push([id, version]);
+    },
+  });
+  await c.refresh();
+  c.select(ids.other);
+  c.confirmRemoval(true);
+  await c.remove();
+  c.select(ids.account);
+  await c.remove();
+  assert.deepEqual(writes, []);
+
+  c.confirmRemoval(true);
+  await c.remove();
+  assert.deepEqual(writes, [[ids.account, 3]]);
+  assert.deepEqual(
+    c.state().accounts.map((row) => row.id),
+    [ids.other],
+  );
+  assert.equal(c.state().selected, null);
+  assert.equal(c.state().form, null);
+});
+
+test('unknown account removal can be retried for the same confirmed version', async () => {
+  const writes: [string, number][] = [];
+  const { controller: c } = setup({
+    list: async () => [account({ state: 'disconnected', version: 4 })],
+    remove: async (id: string, version: number) => {
+      writes.push([id, version]);
+      if (writes.length === 1) throw new ApiError('dependency_unavailable');
+    },
+  });
+  await c.refresh();
+  c.select(ids.account);
+  c.confirmRemoval(true);
+  await c.remove();
+  assert.equal(c.state().error, 'dependency_unavailable');
+  assert.equal(c.state().accounts.length, 1);
+  await c.remove();
+  assert.deepEqual(writes, [
+    [ids.account, 4],
+    [ids.account, 4],
+  ]);
+  assert.equal(c.state().accounts.length, 0);
+});
+
+test('closing an unknown removal reconciles an account that is already gone', async () => {
+  let stored = true;
+  const { controller: c } = setup({
+    list: async () =>
+      stored ? [account({ state: 'disconnected', version: 4 })] : [],
+    remove: async () => {
+      stored = false;
+      throw new ApiError('dependency_unavailable');
+    },
+  });
+  await c.refresh();
+  c.select(ids.account);
+  c.confirmRemoval(true);
+  await c.remove();
+  await c.confirmRemoval(false);
+  assert.deepEqual(c.state().accounts, []);
+  assert.equal(c.state().selected, null);
+  assert.equal(c.state().form, null);
+});
+
+test('a failed reconciliation keeps the same-version removal retry available', async () => {
+  const writes: number[] = [];
+  const { controller: c } = setup({
+    list: async () => {
+      if (writes.length) throw new ApiError('dependency_unavailable');
+      return [account({ state: 'disconnected', version: 4 })];
+    },
+    remove: async (_id, version) => {
+      writes.push(version);
+      if (writes.length === 1) throw new ApiError('dependency_unavailable');
+    },
+  });
+  await c.refresh();
+  c.select(ids.account);
+  c.confirmRemoval(true);
+  await c.remove();
+  await c.confirmRemoval(false);
+  await c.remove();
+  assert.deepEqual(writes, [4, 4]);
+  assert.deepEqual(c.state().accounts, []);
+});
+
+test('a version conflict requires refreshing and confirming the current account again', async () => {
+  const writes: number[] = [];
+  let version = 5;
+  const { controller: c } = setup({
+    list: async () => [account({ state: 'disconnected', version })],
+    remove: async (_id: string, expected: number) => {
+      writes.push(expected);
+      if (expected < version) throw new ApiError('conflict');
+    },
+  });
+  await c.refresh();
+  c.select(ids.account);
+  c.confirmRemoval(true);
+  version++;
+  await c.remove();
+  assert.equal(c.state().error, 'conflict');
+  await c.remove();
+  assert.deepEqual(writes, [5]);
+  await c.refresh();
+  await c.remove();
+  assert.deepEqual(writes, [5]);
+  c.confirmRemoval(true);
+  await c.remove();
+  assert.deepEqual(writes, [5, 6]);
 });
 test('new account retry retains browser ID and baseline zero; validation rejects spaces in app password', async () => {
   const inputs: string[] = [];

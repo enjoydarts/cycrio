@@ -183,9 +183,49 @@ func TestMailHTTPDatabaseEncryptedConnectionAndOwnerBoundary(t *testing.T) {
 		t.Fatal("folder selection started mail processing")
 	}
 	verifyMailSyncHTTP(t, ctx, discovery, scanner, base, request)
-	request("POST", base+"/disconnect", map[string]any{"expected_version": 2}, "mail_owner_a", 200, &account)
+	request("DELETE", base, map[string]any{"expected_version": 2, "confirmed": true}, "mail_owner_a", 409, nil)
+	request("PUT", base, mailaccounts.SaveInput{ExpectedVersion: 2, Label: "Private mailbox", Login: "synthetic-login@example.test", AppPassword: "synthetic-private-app-password"}, "mail_owner_a", 200, &account)
+	request("POST", base+"/disconnect", map[string]any{"expected_version": account.Version}, "mail_owner_a", 200, &account)
 	if account.State != "disconnected" || len(account.Folders) != 0 {
 		t.Fatal(account)
+	}
+	removal := map[string]any{"expected_version": account.Version, "confirmed": true}
+	request("DELETE", base, removal, "mail_owner_b", 404, nil)
+	request("DELETE", base, map[string]any{"expected_version": account.Version - 1, "confirmed": true}, "mail_owner_a", 409, nil)
+	var removed struct{ ID string }
+	request("DELETE", base, removal, "mail_owner_a", 200, &removed)
+	if removed.ID != id {
+		t.Fatal("unexpected removed account", removed)
+	}
+	request("DELETE", base, removal, "mail_owner_a", 200, nil)
+	request("GET", "/v1/mail/accounts", nil, "mail_owner_a", 200, &listing)
+	if len(listing.Accounts) != 0 {
+		t.Fatal("removed connection still available in settings", listing)
+	}
+	var history struct {
+		Accounts []struct {
+			ID        string     `json:"id"`
+			Label     string     `json:"label"`
+			RemovedAt *time.Time `json:"removed_at"`
+		} `json:"accounts"`
+	}
+	request("GET", "/v1/mail/accounts/history", nil, "mail_owner_a", 200, &history)
+	if len(history.Accounts) != 1 || history.Accounts[0].ID != id || history.Accounts[0].Label != "Private mailbox" || history.Accounts[0].RemovedAt == nil {
+		t.Fatal("historical account lost", history)
+	}
+	request("GET", "/v1/mail/accounts/history", nil, "mail_owner_b", 200, &history)
+	if len(history.Accounts) != 0 {
+		t.Fatal("administrator saw removed account history", history)
+	}
+	var runs struct{ Runs []mailsync.Run }
+	request("GET", base+"/sync-runs", nil, "mail_owner_a", 200, &runs)
+	if len(runs.Runs) == 0 {
+		t.Fatal("removal lost import runs")
+	}
+	request("PUT", base, mailaccounts.SaveInput{ExpectedVersion: account.Version + 1, Label: "Removed", Login: "synthetic-login@example.test", AppPassword: "synthetic-private-app-password"}, "mail_owner_a", 404, nil)
+	var credentialRows, secretRows, auditRows int
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE key_id IS NOT NULL OR ciphertext IS NOT NULL), (SELECT count(*) FROM mail_account_audit WHERE account_id=$1 AND action='account_removed') FROM mail_account_credentials WHERE account_id=$1`, id).Scan(&credentialRows, &secretRows, &auditRows); err != nil || credentialRows != 2 || secretRows != 0 || auditRows != 1 {
+		t.Fatal("removal did not erase credentials or preserve historical references atomically", credentialRows, secretRows, auditRows, err)
 	}
 	var active int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM mail_account_credentials WHERE state='active'`).Scan(&active); err != nil || active != 0 {
@@ -200,9 +240,19 @@ func TestMailHTTPDatabaseEncryptedConnectionAndOwnerBoundary(t *testing.T) {
 			t.Fatal("credential plaintext persisted", table)
 		}
 	}
+	newConnection := mailaccounts.SaveInput{Label: "Additional mailbox", Login: "synthetic-login@example.test", AppPassword: "synthetic-private-app-password"}
+	for range 10 {
+		request("PUT", "/v1/mail/accounts/"+uuid.NewString(), newConnection, "mail_owner_a", 200, nil)
+	}
+	request("PUT", "/v1/mail/accounts/"+uuid.NewString(), newConnection, "mail_owner_a", 409, nil)
+	request("GET", "/v1/mail/accounts/history", nil, "mail_owner_a", 200, &history)
+	if len(history.Accounts) != 11 {
+		t.Fatal("history lost a connection after freeing its registration slot", history)
+	}
 	if err := identities.SetUserState(ctx, owner.ID, "disabled"); err != nil {
 		t.Fatal(err)
 	}
 	request("GET", "/v1/mail/accounts", nil, "mail_owner_a", http.StatusForbidden, nil)
+	request("GET", "/v1/mail/accounts/history", nil, "mail_owner_a", http.StatusForbidden, nil)
 	request("GET", base+"/sync-runs", nil, "mail_owner_a", http.StatusForbidden, nil)
 }

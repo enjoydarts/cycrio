@@ -131,7 +131,9 @@ func TestMailOAuthStateIsEncryptedSingleUseAndOwnerBound(t *testing.T) {
 	if e != nil || string(secret.Password) != "rotated-refresh" {
 		t.Fatal("refresh update", e)
 	}
-	if _, e = NewMailAccountRepository(pool).Disconnect(ctx, owner.ID, p.AccountID, list[0].Version); e != nil {
+	accounts := NewMailAccountRepository(pool)
+	disconnected, e := accounts.Disconnect(ctx, owner.ID, p.AccountID, list[0].Version)
+	if e != nil {
 		t.Fatal(e)
 	}
 	called := false
@@ -140,6 +142,24 @@ func TestMailOAuthStateIsEncryptedSingleUseAndOwnerBound(t *testing.T) {
 		return s, nil
 	}); !errors.Is(e, mailaccounts.ErrNotFound) || called {
 		t.Fatal("disconnected credentials revived", e)
+	}
+	reconnect := p
+	reconnect.ExpectedVersion = disconnected.Version
+	if e = r.SavePending(ctx, "late-state", "late-browser", reconnect); e != nil {
+		t.Fatal(e)
+	}
+	if e = accounts.Remove(ctx, owner.ID, p.AccountID, disconnected.Version); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = r.ConsumePending(ctx, "gmail", "late-state", "late-browser"); !errors.Is(e, mailaccounts.ErrNotFound) {
+		t.Fatal("removed connection allowed a late code exchange", e)
+	}
+	if e = r.SaveConnection(ctx, reconnect, token); !errors.Is(e, mailaccounts.ErrNotFound) {
+		t.Fatal("late callback revived a removed connection", e)
+	}
+	reconnect.ExpectedVersion++
+	if e = r.SavePending(ctx, "removed-state", "removed-browser", reconnect); !errors.Is(e, mailaccounts.ErrNotFound) {
+		t.Fatal("removed connection accepted new OAuth authorization", e)
 	}
 	p.AccountID = uuid.NewString()
 	if e = r.SavePending(ctx, "stop-state", "stop-browser", p); e != nil {

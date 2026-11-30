@@ -219,7 +219,7 @@ func TestFranklyMailMigrationPreservesExistingAccountsAndRefusesDestructiveDown(
 	if _, err := accounts.Save(ctx, owner, id, mailSave(0)); err != nil {
 		t.Fatal(err)
 	}
-	const snapshot = `SELECT jsonb_build_array((SELECT jsonb_agg(to_jsonb(a)) FROM mail_accounts a),(SELECT jsonb_agg(to_jsonb(c)) FROM mail_account_credentials c))::text`
+	const snapshot = `SELECT jsonb_build_array((SELECT jsonb_agg(to_jsonb(a)-'removed_at') FROM mail_accounts a),(SELECT jsonb_agg(to_jsonb(c)) FROM mail_account_credentials c))::text`
 	var before, after string
 	if err := pool.QueryRow(ctx, snapshot).Scan(&before); err != nil {
 		t.Fatal(err)
@@ -237,11 +237,15 @@ func TestFranklyMailMigrationPreservesExistingAccountsAndRefusesDestructiveDown(
 	if err := pool.QueryRow(ctx, snapshot).Scan(&after); err != nil || before != after {
 		t.Fatal("existing accounts or credentials changed", err)
 	}
+	up, err = p.Up(ctx)
+	assertMigrationRange(t, up, err, 49, latestMigrationVersion)
 	in := mailSave(0)
 	in.Provider = "franklymail"
 	if _, err := accounts.Save(ctx, owner, uuid.NewString(), in); err != nil {
 		t.Fatal(err)
 	}
+	down, err = p.DownTo(ctx, 48)
+	assertMigrationRange(t, down, err, latestMigrationVersion, 49)
 	if _, err := p.DownTo(ctx, 47); err == nil || !strings.Contains(err.Error(), "FranklyMail connection data must be preserved") {
 		t.Fatal("destructive downgrade allowed", err)
 	}

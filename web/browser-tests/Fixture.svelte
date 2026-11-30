@@ -2,6 +2,7 @@
   import AdminCredentials from '../src/lib/AdminCredentials.svelte';
   import MailAccounts from '../src/lib/MailAccounts.svelte';
   import { createMailAPI } from '../src/lib/mail-api.ts';
+  import { createMailProcessingAPI } from '../src/lib/mail-processing-api.ts';
   import { createAPI } from '../src/lib/api.ts';
   import SubscriptionForm from '../src/lib/SubscriptionForm.svelte';
   import PriceResearch from '../src/lib/PriceResearch.svelte';
@@ -91,17 +92,6 @@
   const denied = () => {
     throw Error('Unexpected synthetic access denial');
   };
-  provideAppSession({
-    user: null,
-    scope: 1,
-    token: async () => 'synthetic',
-    onDenied: denied,
-    mailAPI: {
-      list: async () => [
-        mailAccount({ id: initial.id, label: '合成接続', state: 'ready' }),
-      ],
-    },
-  } as AppSession);
   const changeInitial: Subscription = {
     ...initial,
     interval_unit: 'month',
@@ -144,6 +134,21 @@
         ? lifecycleInitial
         : initial,
   );
+  const mailAPI = createMailAPI('/synthetic');
+  const listMail = async () => [
+    mailAccount({ id: initial.id, label: '合成接続', state: 'ready' }),
+  ];
+  provideAppSession({
+    user: null,
+    scope: 1,
+    token: async () => 'synthetic',
+    onDenied: denied,
+    mailAPI:
+      mode === 'mail-frankly'
+        ? mailAPI
+        : { list: listMail, listHistory: listMail },
+    mailProcessingAPI: createMailProcessingAPI('/synthetic'),
+  } as AppSession);
   window.browserTest.switchNotificationOwner = () => {
     window.browserTest.ownerGeneration = 2;
     notificationUser = {
@@ -206,7 +211,9 @@
 <svelte:window
   onclick={(event) => {
     if (
-      (!mode.startsWith('notifications') && !mode.startsWith('mobile-')) ||
+      (!mode.startsWith('notifications') &&
+        !mode.startsWith('mobile-') &&
+        mode !== 'mail-frankly') ||
       event.defaultPrevented
     )
       return;
@@ -239,11 +246,14 @@
   </AppShell>
 {:else if mode === 'mail-frankly'}
   <main>
-    <MailAccounts
-      api={createMailAPI('/synthetic')}
-      token={async () => 'synthetic'}
-      onDenied={denied}
-    />
+    {#if fixturePage.url.pathname === '/analysis'}<AnalysisInbox />{:else}
+      <a href="/analysis?tab=attention">確認が必要</a>
+      <MailAccounts
+        api={mailAPI}
+        token={async () => 'synthetic'}
+        onDenied={denied}
+      />
+    {/if}
   </main>
 {:else if mode.startsWith('scheduled-')}
   <main class="daily library-page">

@@ -154,6 +154,16 @@ async function saved() {
     scenario + ': save callback missing',
   );
 }
+async function openMailHistory() {
+  await click('document.querySelector(\'a[href="/analysis?tab=attention"]\')');
+  await wait(
+    'document.querySelector(\'a[href="/analysis?tab=history"]\')!==null',
+  );
+  await click('document.querySelector(\'a[href="/analysis?tab=history"]\')');
+  await wait("document.querySelector('.account-choice')!==null");
+  await click("document.querySelector('.account-choice')");
+  await wait("document.body.innerText.includes('取り込み 1 回')");
+}
 try {
   session =
     '/session/' +
@@ -298,6 +308,137 @@ try {
     );
     await layout();
     results.push({ scenario: `${width}-mail-frankly`, status: 'pass' });
+    scenario = `${width}-mail-removal`;
+    assert.equal(
+      await js(`return ${button('接続設定を削除')} === undefined`),
+      true,
+    );
+    await click("document.querySelector('.mail-disconnect summary')");
+    await click(button('連携を解除する'));
+    await click(button('確認した連携を解除する'));
+    await wait("document.body.innerText.includes('連携を解除しました')");
+    await click(button('接続設定を削除'));
+    await wait("document.querySelectorAll('dialog[open]').length === 2");
+    await layout();
+    assert.equal(
+      await js(
+        "const dialog=Array.from(document.querySelectorAll('dialog[open]')).at(-1); return dialog.scrollWidth>dialog.clientWidth",
+      ),
+      false,
+    );
+    await screenshot(`mail-removal-${width}`);
+    await click(
+      "Array.from(document.querySelectorAll('dialog[open]')).at(-1).querySelector('[aria-label=閉じる]')",
+    );
+    assert.equal(
+      await js(
+        "return window.browserTest.requests.some(r=>r.method==='DELETE')",
+      ),
+      false,
+    );
+    if (width === 320) {
+      await click(
+        'document.querySelector(\'dialog[open] [aria-label="閉じる"]\')',
+      );
+      await openMailHistory();
+      await wait(
+        'document.querySelector(\'a[href^="/settings/mail"]\')!==null',
+      );
+      await js(
+        "window.browserTest.deferMailHistory = true; window.dispatchEvent(new Event('focus'))",
+      );
+      await wait("typeof window.browserTest.releaseMailHistory === 'function'");
+      await click(button('処理済みメールを再解析'));
+      const reanalysisConsent = field(
+        'メール全文の再送信と全件の再解析による再課金に同意します',
+      );
+      await wait(`${reanalysisConsent}.disabled === false`);
+      await click(reanalysisConsent);
+      await click(button('同意して処理済みメールを再解析'));
+      await wait(button('同じリクエストで受付を確認') + '!==undefined');
+      await js(`
+        const id = new URLSearchParams(location.search).get('account_id');
+        void fetch('/synthetic/v1/mail/accounts/' + id, {
+          method: 'DELETE',
+          headers: { Authorization: 'Bearer synthetic', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expected_version: 2, confirmed: true }),
+        });
+      `);
+      await wait("window.browserTest.requests.some(r=>r.method==='DELETE')");
+      await js('window.browserTest.releaseMailHistory()');
+      await click(button('同じリクエストで受付を確認'));
+      await wait(
+        'document.querySelector(\'a[href^="/settings/mail"]\')===null',
+      );
+      await wait("document.body.innerText.includes('取り込み 1 回')");
+      const accountReads =
+        "window.browserTest.requests.filter(r=>r.url==='/synthetic/v1/mail/accounts/history').length";
+      const previousReads = await js(`return ${accountReads}`);
+      await click(button('更新'));
+      await wait(`${accountReads} > ${previousReads}`);
+    } else {
+      await click(button('接続設定を削除'));
+      await click(button('確認して削除する'));
+      await wait(button('同じ削除操作を再試行') + '!==undefined');
+      if (width === 390) {
+        await click(button('接続一覧を確認して閉じる'));
+      } else {
+        await click(button('同じ削除操作を再試行'));
+        await wait(
+          "document.body.innerText.includes('接続設定を削除しました')",
+        );
+      }
+      await wait("document.body.innerText.includes('登録済み 0 件')");
+      assert.equal(
+        await js('return document.querySelector("dialog[open]")'),
+        null,
+      );
+      assert.deepEqual(
+        await js(
+          "return window.browserTest.requests.filter(r=>r.method==='DELETE').map(r=>r.body)",
+        ),
+        Array.from({ length: width === 390 ? 1 : 2 }, () => ({
+          expected_version: 2,
+          confirmed: true,
+        })),
+      );
+      await openMailHistory();
+    }
+    assert.equal(
+      await js(
+        "return document.body.innerText.includes('次回確認（日本時間）')",
+      ),
+      false,
+    );
+    assert.equal(
+      await js(
+        'return document.querySelector(\'time[datetime="2026-10-25T00:01:00Z"]\') !== null',
+      ),
+      true,
+    );
+    assert.equal(
+      await js('return document.querySelector(\'a[href^="/settings/mail"]\')'),
+      null,
+    );
+    assert.equal(
+      await js(`return ${button('取り込み設定')} === undefined`),
+      true,
+    );
+    assert.equal(await js(`return ${button('再試行')} === undefined`), true);
+    await click(button('詳細'));
+    await wait("document.body.innerText.includes('取り込みの詳細')");
+    await layout();
+    await click(
+      'document.querySelector(\'dialog[open] a[href*="tab=attention"]\')',
+    );
+    await wait(
+      "document.querySelector('select option:checked')?.textContent.includes('合成FranklyMail')",
+    );
+    await wait(
+      "window.browserTest.requests.some(r=>r.url.startsWith('/synthetic/v1/subscriptions/candidates?') && r.url.includes('account_id='))",
+    );
+    await wait("document.body.innerText.includes('履歴に残った合成サービス')");
+    results.push({ scenario, status: 'pass' });
     await visit('healthchecks', width);
     if (width === 1280) {
       results.push(await runTelemetryProbe(api, session));

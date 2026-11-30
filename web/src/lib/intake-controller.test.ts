@@ -22,6 +22,7 @@ function fixture(
     list: async () => [initial],
     save: async () => initial,
     disconnect: async () => initial,
+    remove: async () => {},
     requestProbe: async () => probe(),
     probe: async () => probe(),
     saveFolders: async () =>

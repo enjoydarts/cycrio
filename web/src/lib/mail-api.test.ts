@@ -157,6 +157,57 @@ test('disconnect, folder selection and probe polling use exact owner paths and b
     `/v1/mail/accounts/${ids.account}/probes/${ids.probe}`,
   );
 });
+
+test('removing an account sends only its confirmed version and checks the response ID', async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  let id = ids.account;
+  const api = createMailAPI('', async (url, init) => {
+    calls.push({ url: String(url), init: init! });
+    return Response.json({ id });
+  });
+  await api.remove(ids.account, 4, async () => 'session');
+  assert.equal(calls[0]?.url, `/v1/mail/accounts/${ids.account}`);
+  assert.equal(calls[0].init.method, 'DELETE');
+  assert.equal(
+    new Headers(calls[0].init.headers).get('Authorization'),
+    'Bearer session',
+  );
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), {
+    expected_version: 4,
+    confirmed: true,
+  });
+  id = ids.other;
+  await assert.rejects(
+    api.remove(ids.account, 4, async () => 'session'),
+    (e: unknown) =>
+      e instanceof ApiError && e.code === 'dependency_unavailable',
+  );
+});
+
+test('mail history can identify more than ten accounts and shows removed IMAP without an endpoint', async () => {
+  const removed_at = '2026-10-26T00:00:00Z';
+  const accounts = [
+    { ...account({ provider: 'imap', state: 'disconnected' }), removed_at },
+    ...Array.from({ length: 10 }, (_, i) =>
+      account({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}` }),
+    ),
+  ];
+  const paths: string[] = [];
+  const api = createMailAPI('', async (url) => {
+    paths.push(String(url));
+    return Response.json({ accounts });
+  });
+  const history = await api.listHistory(async () => 'session');
+  assert.deepEqual(paths, ['/v1/mail/accounts/history']);
+  assert.equal(history.length, 11);
+  assert.equal(history[0].removed_at, removed_at);
+  assert.equal('host' in history[0], false);
+  assert.equal('port' in history[0], false);
+  await assert.rejects(
+    api.list(async () => 'session'),
+    ApiError,
+  );
+});
 test('missing tokens and cancellation during token lookup never send a private request', async () => {
   let calls = 0;
   const api = createMailAPI('', async () => {
