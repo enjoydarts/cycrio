@@ -99,7 +99,7 @@ function fixture(shared?: PushStorage) {
   };
   const c = createPushController({ api, sdk, storage, now: () => clock });
   const token = async () => 'token';
-  c.bind(a, token);
+  const binding = c.bind(a, token);
   return {
     c,
     api,
@@ -109,6 +109,7 @@ function fixture(shared?: PushStorage) {
     registration,
     confirmation,
     token,
+    binding,
     emit: (
       data: unknown = {
         cycrio_challenge_id: challenge,
@@ -127,6 +128,42 @@ function fixture(shared?: PushStorage) {
   };
 }
 const flush = () => new Promise((r) => setTimeout(r, 15));
+test('randomUUID が使えないブラウザーでも Push 設定と端末登録を進められる', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
+  Object.defineProperty(crypto, 'randomUUID', {
+    configurable: true,
+    value: undefined,
+  });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(crypto, 'randomUUID', descriptor);
+    else Reflect.deleteProperty(crypto, 'randomUUID');
+  });
+
+  const f = fixture();
+  await f.binding;
+  assert.equal(await f.c.load(), true);
+  assert.equal(f.c.state().page?.available, true);
+
+  let requestID: string | undefined;
+  const register = f.api.register;
+  f.api.register = (input, token) => {
+    requestID = input.request_id;
+    return register(input, token);
+  };
+  f.registration.resolve({
+    device_id: b,
+    challenge_id: challenge,
+    state: 'pending',
+    expires_at: new Date(300000).toISOString(),
+  });
+  await f.c.prepare();
+  await f.c.allow();
+  assert.equal(f.c.state().status, 'waiting');
+  assert.match(
+    requestID ?? '',
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+});
 test('端末が通知を許可したら確認通知を待たず有効になる', async () => {
   const f = fixture();
   const browserProof = {

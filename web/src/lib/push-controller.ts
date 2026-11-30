@@ -42,6 +42,25 @@ export type PushView = {
 };
 const ownerKey = 'cycrio.push.owner.v1',
   prefix = 'cycrio.push.receipt.v1.';
+
+function newPushID(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-');
+}
+
 export function createPushController({
   api,
   sdk,
@@ -482,9 +501,9 @@ export function createPushController({
       token = nextToken;
       buffer.length = 0;
       if (shared?.owner !== next && mayPublishOwner) {
-        epoch = crypto.randomUUID();
+        epoch = newPushID();
         storage.setItem(ownerKey, JSON.stringify({ owner: next, epoch }));
-      } else epoch = shared?.epoch ?? crypto.randomUUID();
+      } else epoch = shared?.epoch ?? newPushID();
       publish({ status: 'idle', busy: false, page: null, currentDevice: null });
       await cleanup();
       if (shared?.owner === owner && shared?.epoch === epoch) await load();
@@ -605,7 +624,7 @@ export function createPushController({
         owner,
         epoch,
         generation,
-        operation: crypto.randomUUID(),
+        operation: newPushID(),
         token,
         permissionGranted: sdk.currentPermission() === 'granted',
         confirming: false,
