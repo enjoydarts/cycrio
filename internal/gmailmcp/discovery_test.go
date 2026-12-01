@@ -41,7 +41,7 @@ func TestDiscoverExpandsLongThreadsAndAppliesExactJSTWindow(t *testing.T) {
 			if req.Params.Arguments["pageToken"] != "next" {
 				t.Fatalf("wrong continuation %#v", req)
 			}
-			return toolResult(req, `{"threads":[{"id":"thread1","messageCount":6,"messages":[`+inside+`]}]}`)
+			return toolResult(req, `{"threads":[{"id":"thread1","messageCount":6,"messages":[`+inside+`]}],"resultCountEstimate":"1"}`)
 		case "get_thread":
 			if req.Params.Arguments["messageFormat"] != "METADATA_ONLY" || req.Params.Arguments["threadId"] != "thread1" {
 				t.Fatalf("wrong thread request %#v", req)
@@ -82,6 +82,10 @@ func TestDiscoverValidatesReceiptViaMetadataAndStopsOnOmission(t *testing.T) {
 		{`{"threads":[{"id":"t","messageCount":1,"messages":[{"id":"m","labelIds":null}]}]}`, syntheticMessage("m", "INBOX", start), ""},
 		{`{"threads":[{"id":"t","messageCount":1,"messages":[{"id":"m"}]}]}`, `{"id":"m"}`, CodeContentOmitted},
 		{`{"resultCountEstimate":1}`, "", CodeContentOmitted},
+		{`{"resultCountEstimate":"1"}`, "", CodeContentOmitted},
+		{`{"resultCountEstimate":"-1"}`, "", "invalid_response"},
+		{`{"resultCountEstimate":"1.5"}`, "", "invalid_response"},
+		{`{"resultCountEstimate":"9223372036854775808"}`, "", "invalid_response"},
 		{`{"omittedContent":{"omittedReasonCounts":[{"reason":"DLP","count":1}]}}`, "", CodeContentOmitted},
 	} {
 		client := NewClient("synthetic-token", mockGoogle(t, false, func(req syntheticRequest) *http.Response {

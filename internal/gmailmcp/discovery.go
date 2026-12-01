@@ -78,7 +78,7 @@ type searchResult struct {
 	Threads  []threadData    `json:"threads"`
 	Next     string          `json:"nextPageToken"`
 	Omitted  json.RawMessage `json:"omittedContent"`
-	Estimate *int            `json:"resultCountEstimate"`
+	Estimate *json.Number    `json:"resultCountEstimate"`
 }
 
 func (c *Client) Discover(ctx context.Context, _ string, _ []byte, r mailsync.PageRequest) (mailsync.Page, error) {
@@ -282,10 +282,18 @@ func (w *scanWindow) search(ctx context.Context, s *session, allowed map[string]
 		}
 		return err
 	}
-	if len(result.Omitted) > 0 && string(result.Omitted) != "null" || result.Estimate != nil && *result.Estimate > 0 && len(result.Threads) == 0 && result.Next == "" {
+	var estimate int64
+	if result.Estimate != nil {
+		// Google's protobuf JSON schema represents int64 counts as strings.
+		estimate, err = result.Estimate.Int64()
+		if err != nil || estimate < 0 {
+			return failure("invalid_response")
+		}
+	}
+	if len(result.Omitted) > 0 && string(result.Omitted) != "null" || estimate > 0 && len(result.Threads) == 0 && result.Next == "" {
 		return failure(CodeContentOmitted)
 	}
-	if len(result.Threads) > threadsPerSearch || result.Estimate != nil && *result.Estimate < 0 {
+	if len(result.Threads) > threadsPerSearch {
 		return failure("invalid_response")
 	}
 	if err := w.advance(result.Next); err != nil {
