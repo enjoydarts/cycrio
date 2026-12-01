@@ -185,7 +185,8 @@ func TestMailAPIAutomationMapsExistingReferenceAcrossLabels(t *testing.T) {
 	}
 }
 func testMailAPIAutomationMapsExistingReferenceAcrossLabels(t *testing.T, provider string) {
-	f, automation, in := automaticFixture(t)
+	f, automation, in := automaticFixtureForProcessing(t, processingForAPIProvider(t, provider))
+	allowGmailFixture(t, f, provider, in.PolicyVersion)
 	ctx := context.Background()
 	pool := f.runtime.pool
 	if _, err := pool.Exec(ctx, `UPDATE mail_accounts SET provider=$2 WHERE id=$1`, f.account, provider); err != nil {
@@ -246,7 +247,8 @@ func TestMailAPIProcessingRequiresSelectedDiscoveredMembership(t *testing.T) {
 	}
 }
 func testMailAPIProcessingRequiresSelectedDiscoveredMembership(t *testing.T, provider string) {
-	f := processingSetup(t)
+	f := processingForAPIProvider(t, provider)
+	allowGmailFixture(t, f, provider, f.in.PolicyVersion)
 	ctx := context.Background()
 	pool := f.runtime.pool
 	if _, err := pool.Exec(ctx, `UPDATE mail_accounts SET provider=$2 WHERE id=$1`, f.account, provider); err != nil {
@@ -303,7 +305,8 @@ func TestMailAPIProcessingLoadsProviderFromAccount(t *testing.T) {
 	}
 }
 func testMailAPIProcessingLoadsProviderFromAccount(t *testing.T, provider string) {
-	f := processingSetup(t)
+	f := processingForAPIProvider(t, provider)
+	allowGmailFixture(t, f, provider, f.in.PolicyVersion)
 	ctx := context.Background()
 	if _, err := f.runtime.pool.Exec(ctx, `UPDATE mail_accounts SET provider=$2 WHERE id=$1`, f.account, provider); err != nil {
 		t.Fatal(err)

@@ -16,7 +16,10 @@ import (
 	"github.com/enjoydarts/cycrio/internal/subscriptionprompts"
 )
 
-type Client struct{ http *http.Client }
+type Client struct {
+	http         *http.Client
+	typeSafeHTTP *http.Client
+}
 
 func NewClient(h *http.Client) *Client {
 	var c http.Client
@@ -27,7 +30,7 @@ func NewClient(h *http.Client) *Client {
 		c.Timeout = 120 * time.Second
 	}
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{http: &c}
+	return &Client{http: &c, typeSafeHTTP: directTypeSafeHTTP(c)}
 }
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$`)
@@ -68,6 +71,9 @@ func (c *Client) Do(ctx context.Context, r Request) (Response, error) {
 	out := Response{Cost: unknownCost("missing_usage")}
 	if !validKey(r.Key) || !identifier.MatchString(r.ModelID) || len(r.Input.Text) == 0 || len(r.Input.Text) > 5<<20 || len(r.Input.Instructions) > 32<<10 || r.MaxOutputTokens < 0 || r.MaxOutputTokens > 32768 {
 		return out, &Error{Code: "invalid_request"}
+	}
+	if r.Provider == TypeSafeProvider {
+		return c.doTypeSafe(ctx, r, out)
 	}
 	schema := ExtractionSchema()
 	var endpoint string
@@ -318,8 +324,17 @@ func (c *Client) call(ctx context.Context, method, endpoint string, body []byte,
 			req.Header.Set("anthropic-workspace-id", workspace)
 		}
 	}
-	resp, err := c.http.Do(req)
+	httpClient := c.http
+	if provider == TypeSafeProvider {
+		httpClient = c.typeSafeHTTP
+		// An ambiguous attempt must not be replayed by the HTTP transport.
+		req.GetBody = nil
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
+		if provider == TypeSafeProvider {
+			return nil, 0, nil, typeSafeError(typeSafeTransportCode(ctx, err, "transport_error"), 0)
+		}
 		code := "transport_error"
 		if ctx.Err() != nil {
 			code = "request_cancelled"
@@ -330,6 +345,9 @@ func (c *Client) call(ctx context.Context, method, endpoint string, body []byte,
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
+		if provider == TypeSafeProvider {
+			return nil, resp.StatusCode, resp.Header, typeSafeError(typeSafeTransportCode(ctx, err, "response_read"), resp.StatusCode)
+		}
 		cause := transportDiagnostic(err, input)
 		return nil, resp.StatusCode, resp.Header, &Error{Code: "response_read", HTTPStatus: resp.StatusCode, cause: diagnostics.Wrap(cause, cause)}
 	}
@@ -337,10 +355,15 @@ func (c *Client) call(ctx context.Context, method, endpoint string, body []byte,
 		cause := responseDiagnostic("response exceeded size limit", resp.StatusCode, resp.Header, input)
 		return nil, resp.StatusCode, resp.Header, &Error{Code: "response_too_large", HTTPStatus: resp.StatusCode, cause: diagnostics.Wrap(cause, cause)}
 	}
-	v, err := decodeJSON(b)
+	// TypeSafe checks metering and answer numbers separately so invalid answer
+	// values cannot discard otherwise valid billable usage.
+	v, err := decodeJSONValue(b, provider != TypeSafeProvider)
 	m, ok := v.(map[string]any)
 	if err == nil && ok {
 		return m, resp.StatusCode, resp.Header, nil
+	}
+	if provider == TypeSafeProvider && resp.StatusCode != http.StatusOK {
+		return nil, resp.StatusCode, resp.Header, nil
 	}
 	// A gateway can return an HTML or empty error response. Keep the known
 	// HTTP failure and leave usage unknown when there is no response object.
@@ -468,6 +491,8 @@ func parseUsage(provider string, m map[string]any) Usage {
 		u.CacheWrite1hTokens = number(ttl, "ephemeral_1h_input_tokens", false)
 		u.CacheWriteTTLKnown = u.CacheWriteTokens == u.CacheWrite5mTokens+u.CacheWrite1hTokens
 		u.InputTokens += u.CacheReadTokens + u.CacheWriteTokens
+	case TypeSafeProvider:
+		u.OrdinaryInputTokens = u.InputTokens
 	default:
 		u.OrdinaryInputTokens = u.InputTokens
 		if u.OutputTokens != 0 {

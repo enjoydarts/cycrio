@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/enjoydarts/cycrio/internal/modelcatalog"
 )
@@ -76,8 +77,9 @@ type Reconciliation struct {
 // Error exposes only a stable public code. Sanitized technical diagnostics are
 // accessible explicitly through Unwrap for internal error reporting.
 type Error struct {
-	Code       string `json:"code"`
-	HTTPStatus int    `json:"http_status"`
+	Code       string        `json:"code"`
+	HTTPStatus int           `json:"http_status"`
+	RetryAfter time.Duration `json:"-"`
 	cause      error
 }
 

@@ -60,9 +60,10 @@ type State struct {
 	LatestTest          *TestRun `json:"latest_test"`
 }
 type TestInput struct {
-	ExpectedVersion int64  `json:"expected_version"`
-	ProfileID       string `json:"profile_id"`
-	RequestID       string `json:"request_id"`
+	ConfirmTypeSafeTestCost bool   `json:"confirm_typesafe_test_cost,omitempty"`
+	ExpectedVersion         int64  `json:"expected_version"`
+	ProfileID               string `json:"profile_id"`
+	RequestID               string `json:"request_id"`
 }
 type ActivationInput struct {
 	ExpectedVersion int64  `json:"expected_version"`
@@ -109,6 +110,7 @@ type BeginCallInput struct {
 	InitiatedByUserID *string
 }
 type CallUpdate struct {
+	RetryAfter     time.Duration
 	Outcome        string
 	HTTPStatus     int
 	GenerationID   string

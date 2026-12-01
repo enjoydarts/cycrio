@@ -79,14 +79,14 @@ func TestCatalogSyncPricesOverridesAndSettingsSnapshots(t *testing.T) {
 	r, actor := catalogFixture(t)
 	ctx := context.Background()
 	states, err := r.SyncStates(ctx)
-	if err != nil || len(states) != 4 {
+	if err != nil || len(states) != 5 {
 		t.Fatal(states, err)
 	}
 	initial, err := r.Settings(ctx)
 	if err != nil || initial.Version != 0 || initial.PrimaryModelID != nil {
 		t.Fatal(initial, err)
 	}
-	list, err := r.List(ctx, modelcatalog.Filter{Limit: 100})
+	list, err := r.List(ctx, modelcatalog.Filter{Provider: "liquid", Limit: 100})
 	if err != nil || len(list.Models) != 1 || list.Models[0].Provider != "liquid" || list.Models[0].CurrentPrice != nil {
 		t.Fatal(list, err)
 	}

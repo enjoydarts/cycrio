@@ -23,7 +23,8 @@ func (r *MailAccountRepository) beginOwned(ctx context.Context, owner string) (p
 		return nil, diagnostics.Wrap(mailaccounts.ErrUnavailable, err)
 	}
 	var state string
-	err = tx.QueryRow(ctx, `SELECT state FROM users WHERE id=$1 FOR UPDATE`, owner).Scan(&state)
+	// Keep owner mutations serialized while permitting credential audit FK checks.
+	err = tx.QueryRow(ctx, `SELECT state FROM users WHERE id=$1 FOR NO KEY UPDATE`, owner).Scan(&state)
 	if err != nil || state != "active" {
 		tx.Rollback(ctx)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil {

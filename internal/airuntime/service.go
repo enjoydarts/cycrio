@@ -109,6 +109,9 @@ func (s *Service) Run(ctx context.Context, lease Lease) error {
 		return ErrUnavailable
 	}
 	if primaryOutcome != "success" {
+		if TypeSafeOutcomeUnknown(primaryOutcome) {
+			completion.State = "unknown"
+		}
 		return finish()
 	}
 	label := first.Classification.Label
@@ -193,7 +196,7 @@ func (s *Service) call(ctx context.Context, execution Execution, lease Lease, st
 	}
 	saveCtx, saveCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer saveCancel()
-	_, err = s.repo.FinishCall(saveCtx, call.ID, CallUpdate{Outcome: outcome, HTTPStatus: status, GenerationID: result.GenerationID, ActualModelID: result.ActualModelID, ActualProvider: result.ActualProvider, Usage: result.Usage, Cost: result.Cost})
+	_, err = s.repo.FinishCall(saveCtx, call.ID, CallUpdate{RetryAfter: TypeSafeRetryAfter(callErr), Outcome: outcome, HTTPStatus: status, GenerationID: result.GenerationID, ActualModelID: result.ActualModelID, ActualProvider: result.ActualProvider, Usage: result.Usage, Cost: result.Cost})
 	if err != nil {
 		diagnostics.RecordUnexpected(ctx, err)
 		return result, "recording_failed", err
@@ -209,6 +212,9 @@ func classifyError(err error) (string, int) {
 	}
 	var known *ai.Error
 	if errors.As(err, &known) {
+		if TypeSafeOutcome(known.Code) {
+			return known.Code, known.HTTPStatus
+		}
 		switch known.Code {
 		case "invalid_request", "transport_error", "request_cancelled", "response_read", "response_too_large", "invalid_json", "provider_http", "provider_error", "model_mismatch", "invalid_output", "refusal", "incomplete", "generation_mismatch":
 			return known.Code, known.HTTPStatus

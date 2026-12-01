@@ -48,8 +48,8 @@ func (r *MailAutomationRepository) begin(ctx context.Context, owner, account str
 func automationReadiness(ctx context.Context, tx pgx.Tx, owner, account string, lock bool) (mailautomation.Basis, []string, error) {
 	var basis mailautomation.Basis
 	reasons := []string{}
-	var state string
-	if e := tx.QueryRow(ctx, `SELECT version,state FROM mail_accounts WHERE id=$1 AND owner_id=$2`, account, owner).Scan(&basis.AccountVersion, &state); e != nil {
+	var state, provider, host string
+	if e := tx.QueryRow(ctx, `SELECT version,state,provider,host FROM mail_accounts WHERE id=$1 AND owner_id=$2`, account, owner).Scan(&basis.AccountVersion, &state, &provider, &host); e != nil {
 		return basis, reasons, processingError(e)
 	}
 	if state != "ready" {
@@ -97,6 +97,20 @@ func automationReadiness(ctx context.Context, tx pgx.Tx, owner, account string, 
 			return basis, reasons, e
 		}
 		reasons = append(reasons, "configuration_unavailable")
+	}
+	sourceBlock, e := processingSourceBlockedReason(ctx, tx, owner, account, provider, host, p, *settings.Policy, lock)
+	if e != nil {
+		return basis, reasons, e
+	}
+	if sourceBlock != "" {
+		reasons = append(reasons, sourceBlock)
+	}
+	hold, e := typeSafeHold(ctx, tx, p)
+	if e != nil {
+		return basis, reasons, e
+	}
+	if hold != "" {
+		reasons = append(reasons, hold)
 	}
 	return basis, reasons, nil
 }
@@ -352,7 +366,7 @@ func (r *MailAutomationRepository) control(ctx context.Context, owner, account s
 // Administrator preparation is transient and never revokes the owner's scope.
 func administratorAutomationReason(reason string) bool {
 	switch reason {
-	case "runtime_inactive", "policy_disabled", "full_email_not_allowed", "policy_reconfirmation_required", "configuration_unavailable", "configuration_changed", "budget_exceeded", "budget_unknown":
+	case "runtime_inactive", "policy_disabled", "full_email_not_allowed", "policy_reconfirmation_required", "configuration_unavailable", "configuration_changed", "budget_exceeded", "budget_unknown", mailprocessing.GmailEligibilityRequired, "typesafe_insufficient_balance", "typesafe_rate_limited":
 		return true
 	}
 	return false
@@ -396,6 +410,17 @@ func pauseAutomation(ctx context.Context, tx pgx.Tx, id, reason string) error {
 			return processingError(e)
 		}
 		if calling {
+			return nil
+		}
+	}
+	if reason == "typesafe_insufficient_balance" || reason == "typesafe_rate_limited" {
+		// An active batch may contain callers already authorized and unsent
+		// siblings. Let each caller finish or be skipped under its own lease.
+		var running bool
+		if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM mail_processing_runs WHERE automation_id=$1 AND state='running')`, id).Scan(&running); e != nil {
+			return processingError(e)
+		}
+		if running {
 			return nil
 		}
 	}

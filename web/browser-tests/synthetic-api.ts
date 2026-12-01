@@ -1,4 +1,5 @@
 import type { Subscription } from '../src/lib/subscriptions-api.ts';
+import type { GmailEligibility } from '../src/lib/mail-processing-api.ts';
 import { mailFranklyFixture } from './mail-frankly-fixture.ts';
 import { budgetFixture } from './budget-fixture.ts';
 import { priceResearchFixture } from './price-research-fixture.ts';
@@ -57,6 +58,20 @@ const response = (body: unknown) =>
 // This fake checks transport contracts and returns fixed synthetic records.
 // Business parsing, normalization, and controller behavior run in real components.
 export function installAPI(mode: string, initial: Subscription) {
+  let gmailEligibility: GmailEligibility = {
+    profile_id: initial.id,
+    policy_version: 1,
+    version: 0,
+    route_compatible: true,
+    enabled: false,
+    eligible: false,
+    organization_id: '',
+    primary_evidence: '',
+    secondary_evidence: '',
+    terms_version: '',
+    confirmed_at: null,
+    expires_at: null,
+  };
   const mailFrankly = mode === 'mail-frankly' ? mailFranklyFixture() : null;
   const healthchecks =
     mode === 'healthchecks' || mode === 'posthog'
@@ -98,6 +113,60 @@ export function installAPI(mode: string, initial: Subscription) {
         'Bearer synthetic'
       )
         fail('Unexpected authorization');
+      if (
+        mode === 'gmail-eligibility' &&
+        url.origin === location.origin &&
+        url.pathname === '/synthetic/v1/admin/mail-processing/gmail-eligibility'
+      ) {
+        if (method === 'GET') return response(gmailEligibility);
+        if (
+          method !== 'PUT' ||
+          body.expected_version !== gmailEligibility.version ||
+          body.profile_id !== initial.id ||
+          body.policy_version !== 1 ||
+          typeof body.enabled !== 'boolean'
+        )
+          return fail('Unexpected Gmail eligibility guards');
+        const baseKeys = [
+          'expected_version',
+          'profile_id',
+          'policy_version',
+          'enabled',
+        ];
+        if (body.enabled) {
+          keys(body, [
+            ...baseKeys,
+            'organization_id',
+            'primary_evidence',
+            'secondary_evidence',
+            'primary_confirmed',
+            'secondary_confirmed',
+            'expires_at',
+          ]);
+          if (
+            body.organization_id !== 'synthetic-org' ||
+            body.primary_evidence !== 'ref/primary' ||
+            body.secondary_evidence !== 'ref/secondary' ||
+            body.primary_confirmed !== true ||
+            body.secondary_confirmed !== true ||
+            body.expires_at !== '2035-06-15T00:00:00.000Z'
+          )
+            return fail('Inconsistent Gmail eligibility confirmation');
+        } else keys(body, baseKeys);
+        gmailEligibility = {
+          ...gmailEligibility,
+          version: gmailEligibility.version + 1,
+          eligible: body.enabled,
+          enabled: body.enabled,
+          organization_id: body.organization_id ?? '',
+          primary_evidence: body.primary_evidence ?? '',
+          secondary_evidence: body.secondary_evidence ?? '',
+          terms_version: '2026-12-01',
+          confirmed_at: body.enabled ? '2026-12-01T00:00:00Z' : null,
+          expires_at: body.expires_at ?? null,
+        };
+        return response(gmailEligibility);
+      }
       if (research && url.origin === location.origin) return research(url);
       if (mailFrankly && url.origin === location.origin)
         return mailFrankly(url, method, body);

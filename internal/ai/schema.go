@@ -18,12 +18,16 @@ const currencyCodes = " AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN 
 
 // decodeJSON rejects duplicate keys, trailing values, excessive nesting and invalid UTF-8.
 func decodeJSON(b []byte) (any, error) {
+	return decodeJSONValue(b, true)
+}
+
+func decodeJSONValue(b []byte, checkNumbers bool) (any, error) {
 	if len(b) > maxBody || !utf8.Valid(b) {
 		return nil, &Error{Code: "invalid_json"}
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	v, err := readValue(d, 0)
+	v, err := readValue(d, 0, checkNumbers)
 	if err != nil {
 		return nil, &Error{Code: "invalid_json"}
 	}
@@ -32,7 +36,7 @@ func decodeJSON(b []byte) (any, error) {
 	}
 	return v, nil
 }
-func readValue(d *json.Decoder, depth int) (any, error) {
+func readValue(d *json.Decoder, depth int, checkNumbers bool) (any, error) {
 	if depth > 32 {
 		return nil, io.ErrUnexpectedEOF
 	}
@@ -55,7 +59,7 @@ func readValue(d *json.Decoder, depth int) (any, error) {
 			if _, ok = m[s]; ok {
 				return nil, io.ErrUnexpectedEOF
 			}
-			v, e := readValue(d, depth+1)
+			v, e := readValue(d, depth+1, checkNumbers)
 			if e != nil {
 				return nil, e
 			}
@@ -66,7 +70,7 @@ func readValue(d *json.Decoder, depth int) (any, error) {
 	case json.Delim('['):
 		a := []any{}
 		for d.More() {
-			v, e := readValue(d, depth+1)
+			v, e := readValue(d, depth+1, checkNumbers)
 			if e != nil {
 				return nil, e
 			}
@@ -78,7 +82,7 @@ func readValue(d *json.Decoder, depth int) (any, error) {
 		if s, ok := t.(string); ok && strings.ContainsRune(s, '\uFFFD') {
 			return nil, io.ErrUnexpectedEOF
 		}
-		if n, ok := t.(json.Number); ok {
+		if n, ok := t.(json.Number); ok && checkNumbers {
 			if _, ok := decimalRat(string(n)); !ok {
 				return nil, io.ErrUnexpectedEOF
 			}

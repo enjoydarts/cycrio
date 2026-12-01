@@ -131,6 +131,7 @@ test('cancellation is passed to fetch and remains distinguishable', async () => 
 
 const summaries = [
   'liquid',
+  'typesafe',
   'openrouter',
   'openai',
   'anthropic',
@@ -139,6 +140,7 @@ const summaries = [
   'clerk_webhook',
   'resend_webhook',
   'gmail_oauth',
+  'gmail_mcp_oauth',
   'outlook_oauth',
   'healthchecks',
   'posthog',

@@ -32,9 +32,23 @@ func (f *connectionFixture) WithConnection(_ context.Context, _ mailaccounts.Cre
 type tokenTransport func(*http.Request) (*http.Response, error)
 
 func (f tokenTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestFactoryRejectsLegacyGmailWithoutResolvingOrRefreshingItsToken(t *testing.T) {
+	store := &connectionFixture{s: mailaccounts.ConnectionSecret{Provider: "gmail", OAuthClientID: "legacy-client", AccessToken: []byte("legacy-token"), ExpiresAt: time.Now().Add(time.Hour)}}
+	factory := &Factory{repo: store, resolve: func(context.Context, string) ([]byte, error) {
+		t.Fatal("legacy Gmail token reached the resolver")
+		return nil, nil
+	}}
+	_, err := factory.Scanner(t.Context(), mailaccounts.CredentialVersion{})
+	var problem mailaccounts.AdapterError
+	if !errors.As(err, &problem) || problem.Code != "reauthorization_required" {
+		t.Fatalf("unexpected legacy Gmail result: %v", err)
+	}
+}
+
 func TestRuntimeRotatesRefreshTokenAndChecksDisabledClientEvenBeforeExpiry(t *testing.T) {
-	store := &connectionFixture{s: mailaccounts.ConnectionSecret{Provider: "gmail", Password: []byte("old-refresh"), OAuthClientID: "client", ExpiresAt: time.Now().Add(-time.Hour)}}
-	config, _ := json.Marshal(mailoauth.Config{ClientID: "public-client", ClientSecret: "private-client", RedirectURI: "http://localhost:8090/v1/mail/oauth/callback/gmail"})
+	store := &connectionFixture{s: mailaccounts.ConnectionSecret{Provider: "outlook", Password: []byte("old-refresh"), OAuthClientID: "client", ExpiresAt: time.Now().Add(-time.Hour)}}
+	config, _ := json.Marshal(mailoauth.Config{ClientID: "public-client", ClientSecret: "private-client", RedirectURI: "http://localhost:8090/v1/mail/oauth/callback/outlook"})
 	calls := 0
 	disabled := false
 	imapPool := &readerPoolFixture{reader: &pooledReader{}}
@@ -45,7 +59,7 @@ func TestRuntimeRotatesRefreshTokenAndChecksDisabledClientEvenBeforeExpiry(t *te
 		return append([]byte(nil), config...), nil
 	}, client: mailoauth.NewClient(&http.Client{Transport: tokenTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.URL.Host != "oauth2.googleapis.com" {
+		if r.URL.Host != "login.microsoftonline.com" {
 			t.Fatal("wrong token endpoint")
 		}
 		_ = r.ParseForm()

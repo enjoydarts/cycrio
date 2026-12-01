@@ -13,6 +13,7 @@
   import {
     createCredentialsController,
     type CredentialsState,
+    serializeGmailMCPCredential,
     serializeOAuthCredential,
     serializePostHogCredential,
     serializeOneSignalCredential,
@@ -54,6 +55,7 @@
       purpose: 'API・DB・Workerの定期監視通知',
     },
     liquid: { label: 'Liquid AI（D1）', purpose: '一次判定' },
+    typesafe: { label: 'TypeSafe（Jev）', purpose: '一次判定専用の直接 API' },
     openrouter: { label: 'OpenRouter', purpose: '二次処理' },
     openai: { label: 'OpenAI', purpose: '二次処理' },
     anthropic: { label: 'Anthropic', purpose: '二次処理' },
@@ -68,8 +70,12 @@
       purpose: '配信イベント署名の検証',
     },
     gmail_oauth: {
-      label: 'Gmail / Google Workspace',
-      purpose: 'メール読み取り用 OAuth アプリ',
+      label: 'Gmail REST（旧接続）',
+      purpose: '旧メール読み取り用 OAuth アプリ',
+    },
+    gmail_mcp_oauth: {
+      label: 'Gmail MCP',
+      purpose: '読み取り専用 OAuth アプリと Standard 利用枠',
     },
     outlook_oauth: {
       label: 'Outlook.com / Hotmail',
@@ -184,24 +190,38 @@
       (form.elements.namedItem(name) as HTMLInputElement).value;
     let secret = '';
     try {
-      secret =
-        provider === 'onesignal'
-          ? serializeOneSignalCredential({
-              app_id: field('app_id'),
-              api_key: field('api_key'),
-            })
-          : provider === 'posthog'
-            ? serializePostHogCredential({
-                project_token: field('project_token'),
-                host: field('host'),
+      if (provider === 'gmail_mcp_oauth') {
+        const dailyLimit = field('daily_limit');
+        secret = serializeGmailMCPCredential({
+          ClientID: field('client_id'),
+          ClientSecret: field('client_secret'),
+          RedirectURI: field('redirect_uri'),
+          ProjectID: field('project_id'),
+          Standard: (
+            form.elements.namedItem('standard_tier') as HTMLInputElement
+          ).checked,
+          ...(dailyLimit ? { DailyLimit: Number(dailyLimit) } : {}),
+        });
+      } else {
+        secret =
+          provider === 'onesignal'
+            ? serializeOneSignalCredential({
+                app_id: field('app_id'),
+                api_key: field('api_key'),
               })
-            : provider === 'gmail_oauth' || provider === 'outlook_oauth'
-              ? serializeOAuthCredential(provider, {
-                  ClientID: field('client_id'),
-                  ClientSecret: field('client_secret'),
-                  RedirectURI: field('redirect_uri'),
+            : provider === 'posthog'
+              ? serializePostHogCredential({
+                  project_token: field('project_token'),
+                  host: field('host'),
                 })
-              : field('secret');
+              : provider === 'gmail_oauth' || provider === 'outlook_oauth'
+                ? serializeOAuthCredential(provider, {
+                    ClientID: field('client_id'),
+                    ClientSecret: field('client_secret'),
+                    RedirectURI: field('redirect_uri'),
+                  })
+                : field('secret');
+      }
     } catch {
       /* The controller publishes the same safe validation error. */
     }
@@ -448,15 +468,17 @@
                         TokenとHostを再入力してください。
                       </p>
                     </div>
-                  {:else if credential.provider === 'gmail_oauth' || credential.provider === 'outlook_oauth'}
+                  {:else if credential.provider === 'gmail_oauth' || credential.provider === 'gmail_mcp_oauth' || credential.provider === 'outlook_oauth'}
                     {@const mailProvider =
-                      credential.provider === 'gmail_oauth'
-                        ? 'gmail'
-                        : 'outlook'}
+                      credential.provider === 'outlook_oauth'
+                        ? 'outlook'
+                        : 'gmail'}
                     <p class="help">
-                      {mailProvider === 'gmail'
-                        ? 'Gmail の読み取り専用権限 gmail.readonly を利用します。個人・Workspace に対応します。Workspace では組織管理者の許可が必要な場合があります。'
-                        : 'Microsoft Graph の Mail.Read と offline_access を利用します。個人の Outlook.com / Hotmail 向けアプリを登録してください。'}
+                      {credential.provider === 'gmail_mcp_oauth'
+                        ? 'Google Cloud で Gmail API と Gmail MCP API を有効にし、AI エージェント用の OAuth クライアントを登録してください。Gmail は読み取り専用です。'
+                        : mailProvider === 'gmail'
+                          ? 'Gmail の新しい認証には Gmail MCP を使います。'
+                          : 'Microsoft Graph の Mail.Read と offline_access を利用します。個人の Outlook.com / Hotmail 向けアプリを登録してください。'}
                     </p>
                     <div class="credential-field">
                       <label for={`client-id-${credential.provider}`}
@@ -507,6 +529,53 @@
                         HTTP）に対応します。更新時はすべての項目を再入力します。
                       </p>
                     </div>
+                    {#if credential.provider === 'gmail_mcp_oauth'}
+                      <div class="credential-field">
+                        <label for="gmail-mcp-project"
+                          >Google Cloud プロジェクト ID</label
+                        >
+                        <input
+                          id="gmail-mcp-project"
+                          name="project_id"
+                          type="text"
+                          autocomplete="off"
+                          spellcheck="false"
+                          minlength="6"
+                          maxlength="30"
+                          required
+                          disabled={busy}
+                        />
+                      </div>
+                      <div class="credential-field">
+                        <label for="gmail-mcp-daily-limit"
+                          >日次の利用上限（リクエスト単位）</label
+                        >
+                        <input
+                          id="gmail-mcp-daily-limit"
+                          name="daily_limit"
+                          type="number"
+                          min="1"
+                          max="5000"
+                          step="1"
+                          placeholder="4500"
+                          disabled={busy}
+                        />
+                        <p class="help">
+                          未入力時は 4,500
+                          単位です。日次枠は米国太平洋時間の午前 0
+                          時に切り替わります。
+                        </p>
+                      </div>
+                      <label>
+                        <input
+                          type="checkbox"
+                          name="standard_tier"
+                          required
+                          disabled={busy}
+                        />
+                        対象プロジェクトが Google Workspace MCP の Standard ティアであることを確認しました
+                      </label>
+                    {/if}
                   {:else}
                     <div class="credential-field">
                       <label for={`secret-${credential.provider}`}

@@ -70,6 +70,14 @@ func registerMailProcessing(mux *http.ServeMux, service MailProcessingService, p
 			writeJSON(w, status, value)
 		}))
 	}
+	register("GET /v1/mail/accounts/{id}/gmail-retention-inventory", false, 200, func(w http.ResponseWriter, r *http.Request, owner string) (any, error) {
+		inventory, ok := service.(mailprocessing.GmailInventoryRepository)
+		if !ok {
+			return nil, mailprocessing.ErrUnavailable
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return inventory.GmailRetentionInventory(r.Context(), owner, r.PathValue("id"))
+	})
 	register("GET /v1/mail/accounts/{id}/processing-preview", false, 200, func(_ http.ResponseWriter, r *http.Request, owner string) (any, error) {
 		return service.Preview(r.Context(), owner, r.PathValue("id"))
 	})
@@ -173,6 +181,24 @@ func registerMailProcessing(mux *http.ServeMux, service MailProcessingService, p
 	})
 	register("GET /v1/admin/mail-processing/policy", true, 200, func(_ http.ResponseWriter, r *http.Request, actor string) (any, error) {
 		return service.AdminRead(r.Context(), actor)
+	})
+	register("GET /v1/admin/mail-processing/gmail-eligibility", true, 200, func(_ http.ResponseWriter, r *http.Request, actor string) (any, error) {
+		eligibility, ok := service.(mailprocessing.GmailEligibilityRepository)
+		if !ok {
+			return nil, mailprocessing.ErrUnavailable
+		}
+		return eligibility.ReadGmailEligibility(r.Context(), actor)
+	})
+	register("PUT /v1/admin/mail-processing/gmail-eligibility", true, 200, func(w http.ResponseWriter, r *http.Request, actor string) (any, error) {
+		var in mailprocessing.GmailEligibilityInput
+		if err := readAdminJSON(w, r, &in, "profile_id", "policy_version", "expected_version", "enabled"); err != nil {
+			return nil, err
+		}
+		eligibility, ok := service.(mailprocessing.GmailEligibilityRepository)
+		if !ok {
+			return nil, mailprocessing.ErrUnavailable
+		}
+		return eligibility.SaveGmailEligibility(r.Context(), actor, in)
 	})
 	register("PUT /v1/admin/mail-processing/policy", true, 200, func(w http.ResponseWriter, r *http.Request, actor string) (any, error) {
 		var in mailprocessing.PolicyInput

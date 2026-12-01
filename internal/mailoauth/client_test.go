@@ -17,8 +17,16 @@ type oauthTransport func(*http.Request) (*http.Response, error)
 
 func (f oauthTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func oauthConfig(provider string) Config {
-	return Config{ClientID: "client", ClientSecret: "secret", RedirectURI: "http://localhost:8080/v1/mail/oauth/callback/" + provider}
+	c := Config{ClientID: "client", ClientSecret: "secret", RedirectURI: "http://localhost:8080/v1/mail/oauth/callback/" + provider}
+	if provider == "gmail" {
+		c.ProjectID, c.Standard = "synthetic-gmail", true
+	}
+	return c
 }
+
+const syntheticGoogleUserInfo = `{"sub":"SyntheticSubject-001","email":"synthetic@example.test","email_verified":true}`
+const syntheticGoogleScope = `openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly`
+
 func oauthResponse(status int, body string) *http.Response {
 	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 }
@@ -45,13 +53,45 @@ func TestOAuthAuthorizeURLs(t *testing.T) {
 				}
 			}
 			if p == "gmail" {
-				if u.Host != "accounts.google.com" || q.Get("scope") != "https://www.googleapis.com/auth/gmail.readonly" || q.Get("access_type") != "offline" || q.Get("prompt") != "consent" || q.Has("hd") {
+				if u.Host != "accounts.google.com" || q.Get("scope") != "openid email https://www.googleapis.com/auth/gmail.readonly" || q.Get("access_type") != "offline" || q.Get("prompt") != "consent" || q.Has("hd") {
 					t.Fatal(raw)
 				}
 			} else if u.Host != "login.microsoftonline.com" || u.Path != "/consumers/oauth2/v2.0/authorize" || q.Get("scope") != "https://graph.microsoft.com/Mail.Read offline_access" {
 				t.Fatal(raw)
 			}
 		})
+	}
+}
+
+func TestGmailOAuthRequiresStandardProjectAndValidDailyQuota(t *testing.T) {
+	for _, tc := range []struct {
+		name, project string
+		standard      bool
+		dailyLimit    int
+		want          bool
+	}{
+		{"default", "synthetic-gmail", true, 0, true},
+		{"minimum", "synthetic-gmail", true, 1, true},
+		{"maximum", "synthetic-gmail", true, 5000, true},
+		{"legacy", "", false, 0, false},
+		{"no attestation", "synthetic-gmail", false, 0, false},
+		{"no project", "", true, 0, false},
+		{"bad project", "synthetic-project-", true, 0, false},
+		{"negative quota", "synthetic-gmail", true, -1, false},
+		{"over Standard quota", "synthetic-gmail", true, 5001, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := oauthConfig("gmail")
+			c.ProjectID, c.Standard, c.DailyLimit = tc.project, tc.standard, tc.dailyLimit
+			if ValidateConfig("gmail", c) != tc.want {
+				t.Fatal("wrong configuration decision")
+			}
+		})
+	}
+	c := oauthConfig("outlook")
+	c.DailyLimit = 1
+	if ValidateConfig("outlook", c) {
+		t.Fatal("Outlook received a Gmail MCP configuration field")
 	}
 }
 
@@ -78,6 +118,12 @@ func TestOAuthExchangeAndRefresh(t *testing.T) {
 		t.Run(p, func(t *testing.T) {
 			calls := 0
 			client := NewClient(&http.Client{Transport: oauthTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() == "https://openidconnect.googleapis.com/v1/userinfo" {
+					if p != "gmail" || r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer access" || r.Body != nil || calls != 1 {
+						t.Fatal("wrong identity verification request")
+					}
+					return oauthResponse(200, syntheticGoogleUserInfo), nil
+				}
 				calls++
 				if r.Method != "POST" || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
 					t.Fatal("bad token request")
@@ -95,7 +141,7 @@ func TestOAuthExchangeAndRefresh(t *testing.T) {
 				} else if r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("refresh_token") != "refresh" {
 					t.Fatal(r.Form)
 				}
-				scope := "https://www.googleapis.com/auth/gmail.readonly"
+				scope := syntheticGoogleScope
 				if p == "outlook" {
 					scope = "Mail.Read"
 					if r.URL.Path != "/consumers/oauth2/v2.0/token" {
@@ -114,6 +160,9 @@ func TestOAuthExchangeAndRefresh(t *testing.T) {
 			if token.AccessToken != "access" || token.RefreshToken != "refresh" || time.Until(token.Expiry) < 59*time.Minute {
 				t.Fatal(token)
 			}
+			if p == "gmail" && token.GmailSubject != "SyntheticSubject-001" || p == "outlook" && token.GmailSubject != "" {
+				t.Fatal("incorrect verified identity")
+			}
 			token, err = client.Refresh(context.Background(), p, oauthConfig(p), token.RefreshToken)
 			if err != nil {
 				t.Fatal(err)
@@ -122,6 +171,73 @@ func TestOAuthExchangeAndRefresh(t *testing.T) {
 				t.Fatal(token)
 			}
 		})
+	}
+}
+
+func TestGmailOAuthRejectsInvalidIdentityAndRedirects(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"unverified", `{"sub":"SyntheticSubject-001","email":"synthetic@example.test","email_verified":false}`, 200},
+		{"missing subject", `{"email":"synthetic@example.test","email_verified":true}`, 200},
+		{"missing email", `{"sub":"SyntheticSubject-001","email_verified":true}`, 200},
+		{"subject has whitespace", `{"sub":"fragment marker","email":"synthetic@example.test","email_verified":true}`, 200},
+		{"malformed email", `{"sub":"SyntheticSubject-001","email":"no-at-sign","email_verified":true}`, 200},
+		{"malformed JSON", `{"sub":"fragment-marker",`, 200},
+		{"redirect", `{"error":"fragment-marker"}`, 302},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := NewClient(&http.Client{Transport: oauthTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				switch r.URL.String() {
+				case "https://oauth2.googleapis.com/token":
+					return oauthResponse(200, `{"access_token":"access","refresh_token":"refresh","token_type":"Bearer","expires_in":3600,"scope":"`+syntheticGoogleScope+`"}`), nil
+				case "https://openidconnect.googleapis.com/v1/userinfo":
+					res := oauthResponse(tc.status, tc.body)
+					res.Header.Set("Location", "https://untrusted.example.test")
+					res.Header.Set("X-Request-Id", "fragment-marker")
+					return res, nil
+				default:
+					t.Fatal("unexpected endpoint")
+					return nil, nil
+				}
+			})})
+			token, err := client.Exchange(context.Background(), "gmail", oauthConfig("gmail"), "code", strings.Repeat("v", 43))
+			oauthErrorCode(t, err, "gmail_identity_unverified")
+			if calls != 2 || token != (Token{}) || strings.Contains(errors.Unwrap(err).Error(), "fragment-marker") {
+				t.Fatal("failed identity verification returned token data or provider details")
+			}
+		})
+	}
+}
+
+func TestGmailOAuthRejectsIncompleteOrExcessScopeBeforeUserInfo(t *testing.T) {
+	for _, scope := range []string{
+		"https://www.googleapis.com/auth/gmail.readonly",
+		"openid https://www.googleapis.com/auth/gmail.readonly",
+		syntheticGoogleScope + " https://www.googleapis.com/auth/gmail.modify",
+	} {
+		client := NewClient(&http.Client{Transport: oauthTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.String() != "https://oauth2.googleapis.com/token" {
+				t.Fatal("scope mismatch reached UserInfo")
+			}
+			return oauthResponse(200, `{"access_token":"access","refresh_token":"refresh","token_type":"Bearer","expires_in":3600,"scope":"`+scope+`"}`), nil
+		})})
+		_, err := client.Exchange(context.Background(), "gmail", oauthConfig("gmail"), "code", strings.Repeat("v", 43))
+		oauthErrorCode(t, err, "invalid_response")
+	}
+}
+
+func TestGmailRefreshDistinguishesInvalidGrantWithoutProviderText(t *testing.T) {
+	client := NewClient(&http.Client{Transport: oauthTransport(func(*http.Request) (*http.Response, error) {
+		return oauthResponse(400, `{"error":"invalid_grant","error_description":"synthetic-private-fragment"}`), nil
+	})})
+	_, err := client.Refresh(context.Background(), "gmail", oauthConfig("gmail"), "synthetic-refresh")
+	oauthErrorCode(t, err, "reauthorization_required")
+	if cause := errors.Unwrap(err); cause == nil || strings.Contains(cause.Error(), "synthetic-private-fragment") {
+		t.Fatal("wrong Gmail diagnostic detail")
 	}
 }
 

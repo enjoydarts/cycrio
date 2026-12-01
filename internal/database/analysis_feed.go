@@ -35,7 +35,9 @@ const analysisWhere = ` WHERE ($3 IN ('','all') OR r.state=CASE WHEN $3='related
   OR EXISTS(SELECT 1 FROM subscription_automation_events e WHERE e.owner_id=r.owner_id AND e.result_id=r.id AND e.state IN ('needs_review','failed') AND NOT EXISTS(SELECT 1 FROM subscription_sources s WHERE s.owner_id=e.owner_id AND s.result_id=e.result_id AND s.event_index=e.event_index))
   OR EXISTS(SELECT 1 FROM billing_automation_work e WHERE e.owner_id=r.owner_id AND e.result_id=r.id AND e.state IN ('needs_review','failed') AND NOT EXISTS(SELECT 1 FROM billing_event_sources s WHERE s.owner_id=e.owner_id AND s.result_id=e.result_id AND s.event_index=e.event_index) AND NOT EXISTS(SELECT 1 FROM billing_source_detachments d WHERE d.owner_id=e.owner_id AND d.result_id=e.result_id AND d.event_index=e.event_index))
  ) OR $4 IN ('pending','registered') AND r.state='succeeded' AND jsonb_array_length(r.events)>0 AND
-  CASE WHEN $4='pending' THEN r.registered_count<jsonb_array_length(r.events) ELSE r.registered_count=jsonb_array_length(r.events) END)`
+  CASE WHEN $4='pending' THEN r.registered_count<jsonb_array_length(r.events) AND NOT EXISTS(
+   SELECT 1 FROM mail_accounts source_account WHERE source_account.owner_id=r.owner_id AND source_account.id=r.account_id AND ` + unavailableGmailSource + `
+  ) ELSE r.registered_count=jsonb_array_length(r.events) END)`
 
 func (r *SubscriptionRepository) AnalysisResults(ctx context.Context, owner string, f subscriptions.AnalysisFilter) (subscriptions.AnalysisPage, error) {
 	out := subscriptions.AnalysisPage{Results: []subscriptions.AnalysisResult{}, Limit: f.Limit, Offset: f.Offset}

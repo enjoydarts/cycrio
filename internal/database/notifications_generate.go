@@ -23,7 +23,7 @@ type notificationSourceBasis struct {
 func notificationContracts(ctx context.Context, tx pgx.Tx, owner, today string) ([]notifications.Contract, map[string]*string, error) {
 	contracts := []notifications.Contract{}
 	plans := map[string]*string{}
-	rows, e := tx.Query(ctx, `SELECT id,service,status,contract_kind,amount,currency,interval_unit,interval_count,to_char(subscription_effective_next_billing(subscriptions,$2::text::date),'YYYY-MM-DD'),next_billing_mode,to_char(trial_end_date,'YYYY-MM-DD'),auto_renew,to_char(access_end_date,'YYYY-MM-DD'),plan FROM subscriptions WHERE owner_id=$1 AND deleted_at IS NULL ORDER BY id`, owner, today)
+	rows, e := tx.Query(ctx, `SELECT id,service,status,contract_kind,amount,currency,interval_unit,interval_count,to_char(subscription_effective_next_billing(subscriptions,$2::text::date),'YYYY-MM-DD'),next_billing_mode,to_char(trial_end_date,'YYYY-MM-DD'),auto_renew,to_char(access_end_date,'YYYY-MM-DD'),plan FROM subscriptions WHERE owner_id=$1 AND deleted_at IS NULL AND NOT `+hasUnavailableGmailContractSource("subscriptions.owner_id", "subscriptions.id")+` ORDER BY id`, owner, today)
 	if e != nil {
 		return nil, nil, notificationError(e)
 	}

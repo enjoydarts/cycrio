@@ -272,11 +272,16 @@ func (r *AIRuntimeRepository) FinishCall(ctx context.Context, id string, in airu
 		if in.Outcome == "success" {
 			state = "succeeded"
 		}
-		if in.Outcome == "timeout" || in.Outcome == "transport_error" || in.Outcome == "request_cancelled" || in.Outcome == "lease_expired" {
+		if in.Outcome == "timeout" || in.Outcome == "transport_error" || in.Outcome == "request_cancelled" || in.Outcome == "lease_expired" || airuntime.TypeSafeOutcomeUnknown(in.Outcome) {
 			state = "unknown"
 		}
 		if _, err := tx.Exec(ctx, `UPDATE ai_calls SET status=CASE WHEN finished_at IS NULL THEN $2 ELSE status END,outcome=COALESCE(outcome,$3),http_status=COALESCE(http_status,$4),generation_id=COALESCE(generation_id,$5),actual_model_id=COALESCE(actual_model_id,$6),actual_provider=COALESCE(actual_provider,$7),finished_at=COALESCE(finished_at,clock_timestamp()),updated_at=clock_timestamp() WHERE id=$1`, id, state, in.Outcome, status, nullable(in.GenerationID), nullable(in.ActualModelID), nullable(in.ActualProvider)); err != nil {
 			return c, runtimeError(err)
+		}
+	}
+	if firstCompletion {
+		if err = updateTypeSafeHold(ctx, tx, c, in); err != nil {
+			return c, err
 		}
 	}
 	c, err = scanRuntimeCall(tx.QueryRow(ctx, `SELECT `+runtimeCallColumns+` FROM ai_calls WHERE id=$1`, id))

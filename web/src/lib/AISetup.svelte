@@ -17,6 +17,7 @@
   } from './ai-setup-controller.ts';
   import {
     isPrimaryModel,
+    isSecondaryModel,
     perMillion,
     providerNames,
     datetime,
@@ -31,6 +32,7 @@
   } from './ai-runtime-controller.ts';
   import { safeAnalysisReturn } from './setup-readiness.ts';
   import StandardMailPolicy from './StandardMailPolicy.svelte';
+  import GmailEligibility from './GmailEligibility.svelte';
   import SetupPrice from './SetupPrice.svelte';
   import { routeDisplayName, routeQuantization } from './ai-route-display.ts';
   import './setup.css';
@@ -43,11 +45,13 @@
     pane = $state<SetupStage>('models'),
     initialized = $state(false),
     confirmed = $state(false),
+    typesafeConfirmed = $state(false),
     search = $state(''),
     provider = $state<ModelProvider>('openrouter'),
     priceModelID = $state<string | null>(null),
     priceDirty = $state(false),
     consentDirty = $state(false),
+    gmailEligibilityDirty = $state(false),
     operationOpen = $state(false),
     retest = $state(false);
   const busy = $derived(
@@ -71,11 +75,17 @@
   const missingKey = $derived(
     view.credentials.find(
       (k) =>
-        (k.provider === 'liquid' || k.provider === secondary?.provider) &&
+        (k.provider === primary?.provider ||
+          k.provider === secondary?.provider) &&
         k.state !== 'configured',
     ),
   );
-  const dirty = $derived(!!view.selection?.dirty || priceDirty || consentDirty);
+  const dirty = $derived(
+    !!view.selection?.dirty ||
+      priceDirty ||
+      consentDirty ||
+      gmailEligibilityDirty,
+  );
   const staleBasis = $derived(
     !!view.selection &&
       !!view.settings &&
@@ -91,10 +101,8 @@
   const secondaryOptions = $derived(
     view.models.filter(
       (m) =>
-        m.enabled &&
-        m.available &&
+        isSecondaryModel(m) &&
         m.provider === provider &&
-        m.provider !== 'liquid' &&
         (provider !== 'openrouter' ||
           !!preferredRoute(view.routes?.routes ?? [], m.id)) &&
         `${m.display_name} ${m.model_id}`
@@ -106,6 +114,9 @@
     !!view.runtime?.active &&
       view.runtime.active.id === view.runtime.draft?.id &&
       view.runtime.active_ready,
+  );
+  const usesTypeSafe = $derived(
+    view.runtime?.draft?.primary.provider === 'typesafe',
   );
   const canTest = $derived(
     !!view.runtime?.draft &&
@@ -148,14 +159,19 @@
     }
   });
   $effect(() => {
-    if (view.selection?.dirty || view.requestUncertain) confirmed = false;
+    if (view.selection?.dirty || view.requestUncertain) {
+      confirmed = false;
+      typesafeConfirmed = false;
+    }
   });
   $effect(() => {
     if (view.status === 'denied' || view.status === 'disposed') {
       priceModelID = null;
       priceDirty = false;
       consentDirty = false;
+      gmailEligibilityDirty = false;
       confirmed = false;
+      typesafeConfirmed = false;
       search = '';
     }
   });
@@ -214,6 +230,7 @@
   async function save() {
     if (!canSaveSetup(view, provider)) return;
     confirmed = false;
+    typesafeConfirmed = false;
     await controller?.save();
     if (
       controller?.state().status === 'ready' &&
@@ -223,20 +240,30 @@
   }
   async function test() {
     const charge = confirmed;
+    const typeSafeCharge = typesafeConfirmed;
     confirmed = false;
+    typesafeConfirmed = false;
     retest = false;
-    await controller?.requestTest(charge);
+    await controller?.requestTest(charge, typeSafeCharge);
   }
   async function activate() {
     confirmed = false;
+    typesafeConfirmed = false;
     await controller?.activate();
     if (controller?.state().runtime?.active_ready) pane = 'permission';
   }
   function show(value: SetupStage) {
     if (locked || priceDirty) return;
+    if (
+      pane !== value &&
+      gmailEligibilityDirty &&
+      !window.confirm('保存していない Gmail の適格性確認を破棄しますか？')
+    )
+      return;
     pane = value;
     operationOpen = false;
     confirmed = false;
+    typesafeConfirmed = false;
   }
 </script>
 
@@ -412,7 +439,7 @@
                 disabled={locked || priceDirty}
                 onchange={(e) =>
                   controller?.choose('primary', e.currentTarget.value)}
-                ><option value="">Liquid AI D1 を選択</option
+                ><option value="">一次判定モデルを選択</option
                 >{#each primaryOptions as model}<option value={model.id}
                     >{model.display_name}</option
                   >{/each}</select
@@ -706,11 +733,26 @@
                   onchange={(e) => (confirmed = e.currentTarget.checked)}
                 />外部 AI へのテスト送信と料金の発生を確認しました</label
               >
+              {#if usesTypeSafe}
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    bind:checked={typesafeConfirmed}
+                    disabled={!canTest}
+                  />
+                  TypeSafe の組織残高を確認し、今回の Jev の有料テストを承認します
+                </label>
+              {/if}
               <ActionGroup
                 class={['setup-actions', 'part-AISetup-setup-actions']}
               >
-                <Button wrap disabled={!confirmed || !canTest} onclick={test}
-                  >料金を確認して接続テスト</Button
+                <Button
+                  wrap
+                  type="button"
+                  disabled={!confirmed ||
+                    !canTest ||
+                    (usesTypeSafe && !typesafeConfirmed)}
+                  onclick={test}>料金を確認して接続テスト</Button
                 >
               </ActionGroup>{/if}
             {#if canActivate && !view.requestUncertain}<ActionGroup
@@ -732,6 +774,7 @@
                     onclick={() => {
                       retest = false;
                       confirmed = false;
+                      typesafeConfirmed = false;
                     }}>再テストをやめる</Button
                   >{/if}
               </ActionGroup>{/if}
@@ -759,6 +802,16 @@
               saveCustom={(input) => controller!.saveCustom(input)}
               onDirty={(value) => (consentDirty = value)}
             />
+            {#if pane === 'permission'}
+              <GmailEligibility
+                api={session.mailProcessingAPI}
+                token={session.token}
+                onDenied={session.onDenied}
+                policy={view.policy.policy}
+                profileID={view.policy.profile?.id ?? ''}
+                onDirty={(value) => (gmailEligibilityDirty = value)}
+              />
+            {/if}
             {#if view.policyReloadRequired || (!view.policy.standard_terms && view.policy.profile?.secondary.provider === 'openrouter') || (view.policy.standard_terms && !view.policy.standard_terms.ready && view.policy.profile?.secondary.provider === 'openrouter')}
               <ActionGroup spacing="before">
                 {#if view.policyReloadRequired || (!view.policy.standard_terms && view.policy.profile?.secondary.provider === 'openrouter')}<Button

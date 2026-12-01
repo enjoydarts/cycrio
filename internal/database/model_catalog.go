@@ -6,7 +6,6 @@ import (
 	"errors"
 	"github.com/enjoydarts/cycrio/internal/diagnostics"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/enjoydarts/cycrio/internal/modelcatalog"
@@ -524,7 +523,8 @@ func (r *ModelCatalogRepository) ApplySync(ctx context.Context, provider, lease 
 			m.ManualPrice = old.ManualPrice
 			m.DeletedAt = old.DeletedAt
 			m.ResearchCheckedAt = old.ResearchCheckedAt
-			if old.APIPrice != nil && old.APIPrice.Source == "research" && e.Price == nil {
+			// The TypeSafe listing returns metadata only. Keep the official seed price.
+			if old.APIPrice != nil && e.Price == nil && (old.APIPrice.Source == "research" || provider == modelcatalog.TypeSafeProvider && m.ModelID == modelcatalog.TypeSafeModelID) {
 				m.APIPrice = old.APIPrice
 			}
 			m.UpdatedAt = now
@@ -565,7 +565,9 @@ func (r *ModelCatalogRepository) ApplySync(ctx context.Context, provider, lease 
 			return err
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT doc FROM model_catalog WHERE provider=$1 AND source='api' AND NOT(model_id=ANY($2::text[])) FOR UPDATE`, provider, ids)
+	// TypeSafe may list only aliases for an account. The pinned model is
+	// registered from the official catalog and is independent of those aliases.
+	rows, err := tx.Query(ctx, `SELECT doc FROM model_catalog WHERE provider=$1 AND source='api' AND NOT(model_id=ANY($2::text[])) AND NOT(provider=$3 AND model_id=$4) FOR UPDATE`, provider, ids, modelcatalog.TypeSafeProvider, modelcatalog.TypeSafeModelID)
 	if err != nil {
 		return diagnostics.Wrap(modelcatalog.ErrUnavailable, err)
 	}
@@ -657,7 +659,7 @@ func (r *ModelCatalogRepository) SaveSettings(ctx context.Context, actor string,
 		models[id] = m
 	}
 	primary, secondary := models[in.PrimaryModelID], models[in.SecondaryModelID]
-	if primary.DeletedAt != nil || secondary.DeletedAt != nil || !primary.Available || !primary.Enabled || primary.Provider != "liquid" || !(primary.ModelID == "d1" || strings.HasPrefix(primary.ModelID, "d1-") || strings.HasPrefix(primary.ModelID, "d1/") || strings.HasPrefix(primary.ModelID, "d1.")) || !secondary.Available || !secondary.Enabled || secondary.Provider == "liquid" {
+	if primary.DeletedAt != nil || secondary.DeletedAt != nil || !primary.Available || !primary.Enabled || !modelcatalog.ValidPrimaryModel(primary.Provider, primary.ModelID) || !secondary.Available || !secondary.Enabled || !modelcatalog.ValidSecondaryProvider(secondary.Provider) {
 		return modelcatalog.SettingsState{}, modelcatalog.ErrInvalid
 	}
 	id := uuid.NewString()

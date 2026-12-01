@@ -15,10 +15,17 @@ import (
 	"github.com/enjoydarts/cycrio/internal/maildiagnostics"
 )
 
-type Config struct{ ClientID, ClientSecret, RedirectURI string }
+type Config struct {
+	ClientID, ClientSecret, RedirectURI string
+	ProjectID                           string `json:",omitempty"`
+	// Standard is an administrator's confirmation of the project's usage tier.
+	Standard   bool `json:",omitempty"`
+	DailyLimit int  `json:",omitempty"`
+}
 type Token struct {
 	AccessToken, RefreshToken string
 	Expiry                    time.Time
+	GmailSubject              string `json:"-"`
 }
 type Client struct{ http *http.Client }
 
@@ -42,6 +49,13 @@ func ValidateConfig(provider string, c Config) bool {
 	if strings.TrimSpace(c.ClientID) == "" || len(c.ClientID) > 4096 || strings.TrimSpace(c.ClientSecret) == "" || len(c.ClientSecret) > 16384 {
 		return false
 	}
+	if provider == "gmail" {
+		if !c.Standard || !ValidGmailMCPProject(c.ProjectID) || c.DailyLimit < 0 || c.DailyLimit > 5000 {
+			return false
+		}
+	} else if c.Standard || c.ProjectID != "" || c.DailyLimit != 0 {
+		return false
+	}
 	u, err := url.Parse(c.RedirectURI)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || strings.Contains(c.RedirectURI, "#") || u.Opaque != "" || u.Path != "/v1/mail/oauth/callback/"+provider || u.RawPath != "" {
 		return false
@@ -51,7 +65,7 @@ func ValidateConfig(provider string, c Config) bool {
 
 func providerEndpoints(provider string) (authorize, token, scope string) {
 	if provider == "gmail" {
-		return "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token", "https://www.googleapis.com/auth/gmail.readonly"
+		return "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token", "openid email " + gmailReadOnlyScope
 	}
 	return "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize", "https://login.microsoftonline.com/consumers/oauth2/v2.0/token", "https://graph.microsoft.com/Mail.Read offline_access"
 }
@@ -88,7 +102,16 @@ func (c *Client) Exchange(ctx context.Context, provider string, config Config, c
 	if !ValidateConfig(provider, config) || code == "" || len(code) > 16384 || !validVerifier(verifier) {
 		return Token{}, mailaccounts.ErrInvalid
 	}
-	return c.requestToken(ctx, provider, config, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier}, "redirect_uri": {config.RedirectURI}}, "")
+	token, err := c.requestToken(ctx, provider, config, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier}, "redirect_uri": {config.RedirectURI}}, "")
+	if err != nil || provider != "gmail" {
+		return token, err
+	}
+	subject, err := c.gmailSubject(ctx, token.AccessToken)
+	if err != nil {
+		return Token{}, err
+	}
+	token.GmailSubject = subject
+	return token, nil
 }
 
 func (c *Client) Refresh(ctx context.Context, provider string, config Config, refresh string) (Token, error) {
@@ -111,10 +134,10 @@ func validTokenValue(token string) bool {
 }
 
 func sufficientScope(provider, scope string) bool {
+	if provider == "gmail" {
+		return sufficientGmailScope(scope)
+	}
 	for _, s := range strings.Fields(scope) {
-		if provider == "gmail" && s == "https://www.googleapis.com/auth/gmail.readonly" {
-			return true
-		}
 		if provider == "outlook" && (strings.EqualFold(s, "Mail.Read") || strings.EqualFold(s, "https://graph.microsoft.com/Mail.Read")) {
 			return true
 		}
@@ -134,6 +157,9 @@ func (c *Client) requestToken(ctx context.Context, provider string, config Confi
 		secrets = append(secrets, form[field]...)
 	}
 	fail := func(code string, status int, headers http.Header, body []byte, cause error) (Token, error) {
+		if provider == "gmail" {
+			return Token{}, maildiagnostics.Failure(code, provider, "oauth_token", status, nil, nil, nil)
+		}
 		return Token{}, maildiagnostics.Failure(code, provider, "oauth_token", status, headers, body, cause, secrets...)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
@@ -155,6 +181,9 @@ func (c *Client) requestToken(ctx context.Context, provider string, config Confi
 		body, readErr := io.ReadAll(io.LimitReader(res.Body, 65537))
 		if len(body) > 65536 {
 			body = nil
+		}
+		if provider == "gmail" && res.StatusCode == http.StatusBadRequest && previousRefresh != "" && readErr == nil && googleInvalidGrant(body) {
+			code = "reauthorization_required"
 		}
 		return fail(code, res.StatusCode, res.Header, body, readErr)
 	}

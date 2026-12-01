@@ -37,6 +37,13 @@ export function serializeOneSignalCredential(fields: {
   return JSON.stringify({ app_id, api_key: fields.api_key });
 }
 function validProviderSecret(provider: CredentialProvider, secret: string) {
+  if (provider === 'gmail_mcp_oauth') {
+    try {
+      return serializeGmailMCPCredential(JSON.parse(secret)) === secret;
+    } catch {
+      return false;
+    }
+  }
   if (provider !== 'onesignal') return validSecret(secret);
   try {
     const fields = JSON.parse(secret);
@@ -93,6 +100,53 @@ export function serializeOAuthCredential(
     return fail();
   const serialized = JSON.stringify({ ClientID, ClientSecret, RedirectURI });
   if (!validSecret(serialized)) return fail();
+  return serialized;
+}
+
+export type GmailMCPCredentialFields = {
+  ClientID: string;
+  ClientSecret: string;
+  RedirectURI: string;
+  ProjectID: string;
+  Standard: boolean;
+  DailyLimit?: number;
+};
+
+export function serializeGmailMCPCredential(
+  fields: GmailMCPCredentialFields,
+): string {
+  const {
+    ClientID,
+    ClientSecret,
+    RedirectURI,
+    ProjectID,
+    Standard,
+    DailyLimit,
+  } = fields;
+  serializeOAuthCredential('gmail_oauth', {
+    ClientID,
+    ClientSecret,
+    RedirectURI,
+  });
+  if (
+    typeof ProjectID !== 'string' ||
+    !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(ProjectID) ||
+    Standard !== true ||
+    (DailyLimit !== undefined &&
+      (!Number.isSafeInteger(DailyLimit) ||
+        DailyLimit < 1 ||
+        DailyLimit > 5000))
+  )
+    throw new ApiError('invalid_request');
+  const serialized = JSON.stringify({
+    ClientID,
+    ClientSecret,
+    RedirectURI,
+    ProjectID,
+    Standard,
+    ...(DailyLimit === undefined ? {} : { DailyLimit }),
+  });
+  if (!validSecret(serialized)) throw new ApiError('invalid_request');
   return serialized;
 }
 

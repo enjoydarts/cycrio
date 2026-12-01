@@ -47,7 +47,7 @@ Cycrioはホーム画面へ追加してPWAとして起動できます。iPhone�
 
 | 接続                     | 方式・対象                                                    |
 | ------------------------ | ------------------------------------------------------------- |
-| Gmail / Google Workspace | Gmail API・OAuthによる読み取り                                |
+| Gmail / Google Workspace | Gmail MCP・OAuthによる読み取り。[設定ガイド](docs/gmail-mcp.md) |
 | Outlook.com / Hotmail    | Microsoft Graph・OAuth。個人Microsoftアカウント向け           |
 | Fastmail                 | IMAP・専用アプリパスワード                                    |
 | FranklyMail              | JMAP・専用アプリパスワード。[設定ガイド](docs/franklymail-jmap.md) |
@@ -104,7 +104,7 @@ DBの初期化・migration、ローカルHatchet、Worker用トークン、初�
 | DB               | PostgreSQL。所有者分離、暗号化資格情報、処理・原価台帳                            |
 | ジョブ           | ローカルはHatchet Lite、本番向け構成はHatchet Cloudへ接続                         |
 | アプリ認証       | Clerk。Googleログイン限定・利用許可制                                             |
-| AI               | 一次判定はLiquid AI、二次抽出はOpenRouter / OpenAI / Anthropic                    |
+| AI               | 一次判定はTypeSafe（Jev）またはLiquid AI、二次抽出はOpenRouter / OpenAI / Anthropic。Gmailは適格性を確認したTypeSafeとOpenRouterに限定 |
 | アプリからの送信 | Resendのメール通知、OneSignalのPush通知。本人同意・端末登録・配信台帳で管理         |
 
 ```text

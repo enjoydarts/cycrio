@@ -113,6 +113,12 @@ func (c *Client) readText(ctx context.Context, s mailcontent.Source, receivedAt 
 			*receivedAt = &date
 		}
 	}
+	return NormalizeMIME(raw, s)
+}
+
+// NormalizeMIME selects one bounded body and excludes attachments and embedded
+// messages for mail adapters that receive MIME from their read-only endpoint.
+func NormalizeMIME(raw []byte, s mailcontent.Source) ([]byte, error) {
 	if len(raw) > mailcontent.MaxWireBytes {
 		return nil, failure("input_too_large")
 	}

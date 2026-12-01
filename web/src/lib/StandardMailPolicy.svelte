@@ -203,7 +203,10 @@
                         'standard' | 'custom',
                       primary_confirmed: false,
                     })}
-                  ><option value="standard">Liquid AI の標準規約を使う</option
+                  ><option value="standard"
+                    >{policyState?.profile?.primary.provider === 'typesafe'
+                      ? 'TypeSafe の公開条件を使う'
+                      : 'Liquid AI の標準規約を使う'}</option
                   ><option value="custom">個別契約の条件を使う</option></select
                 ></label
               >
@@ -214,7 +217,10 @@
                 <a
                   href={terms.primary.source_url}
                   target="_blank"
-                  rel="noopener noreferrer">Liquid AI の標準規約を確認</a
+                  rel="noopener noreferrer"
+                  >{policyState?.profile?.primary.provider === 'typesafe'
+                    ? 'TypeSafe の公開条件を確認'
+                    : 'Liquid AI の標準規約を確認'}</a
                 >{:else}<label
                   >個別契約の保持・学習利用条件<textarea
                     disabled={busy || conflict}

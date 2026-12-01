@@ -35,6 +35,10 @@
   let view = $state<RuntimeView>(emptyRuntimeView());
   let controller: ReturnType<typeof createRuntimeController> | undefined;
   let confirmed = $state(false);
+  let typesafeConfirmed = $state(false);
+  const usesTypeSafe = $derived(
+    view.runtime?.draft?.primary.provider === 'typesafe',
+  );
   let busy = $derived(
     ['idle', 'loading', 'saving', 'denied', 'disposed'].includes(view.status),
   );
@@ -67,7 +71,10 @@
     };
   });
   $effect(() => {
-    if (!current && !view.requestUncertain) confirmed = false;
+    if (!current && !view.requestUncertain) {
+      confirmed = false;
+      typesafeConfirmed = false;
+    }
   });
 </script>
 
@@ -83,6 +90,7 @@
       disabled={busy}
       onclick={() => {
         confirmed = false;
+        typesafeConfirmed = false;
         void controller?.refresh();
       }}>実行状態を再読み込み</Button
     >
@@ -150,6 +158,7 @@
       onsubmit={(event) => {
         event.preventDefault();
         confirmed = false;
+        typesafeConfirmed = false;
         void controller?.save();
       }}
     >
@@ -238,6 +247,7 @@
           disabled={busy}
           onclick={() => {
             confirmed = false;
+            typesafeConfirmed = false;
             void controller?.load();
           }}>入力を破棄して読み直す</Button
         >
@@ -302,14 +312,30 @@
         />課金を確認し、{view.runtime?.latest_test
           ? '追加の'
           : 'この'}接続テストを承認します</label
-      ><Button
+      >{#if usesTypeSafe}
+        <label class="confirmation">
+          <input
+            type="checkbox"
+            bind:checked={typesafeConfirmed}
+            disabled={busy || pending || !current}
+          />
+          TypeSafe の組織残高を確認し、今回の Jev の有料テストを承認します
+        </label>
+      {/if}<Button
         wrap
+        type="button"
         variant="primary"
         class={['primary']}
-        disabled={busy || pending || !current || !confirmed}
+        disabled={busy ||
+          pending ||
+          !current ||
+          !confirmed ||
+          (usesTypeSafe && !typesafeConfirmed)}
         onclick={async () => {
-          await controller?.requestTest(true, true);
+          const typeSafeCharge = typesafeConfirmed;
           confirmed = false;
+          typesafeConfirmed = false;
+          await controller?.requestTest(true, true, typeSafeCharge);
         }}>課金を確認して接続テスト</Button
       >{#if view.form?.dirty}<p class="muted">
           編集中の実行設定を保存してから、接続テストを行ってください。

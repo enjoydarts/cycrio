@@ -11,6 +11,7 @@ import {
 
 const rows = [
   'liquid',
+  'typesafe',
   'openrouter',
   'openai',
   'anthropic',
@@ -19,6 +20,7 @@ const rows = [
   'clerk_webhook',
   'resend_webhook',
   'gmail_oauth',
+  'gmail_mcp_oauth',
   'outlook_oauth',
   'healthchecks',
   'posthog',

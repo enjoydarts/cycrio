@@ -4,7 +4,23 @@ import { gettingStartedFixture } from './getting-started-fixtures.ts';
 import {
   automationProgressStatus,
   automationProgressDescription,
+  automationAIWaiting,
 } from './mail-automation-progress.ts';
+
+test('TypeSafe holds distinguish temporary rate limiting from required balance confirmation', () => {
+  const s = gettingStartedFixture().automation!;
+  s.state = 'enabled';
+  s.ready = false;
+  s.preparation_ready = false;
+  s.preparation_blocked_reasons = ['typesafe_rate_limited'];
+  assert.equal(automationAIWaiting(s), true);
+  assert.match(automationProgressStatus(s), /利用制限/);
+  assert.match(automationProgressDescription(s), /待機期間.*自動で再開/);
+  s.preparation_blocked_reasons = ['typesafe_insufficient_balance'];
+  assert.equal(automationAIWaiting(s), true);
+  assert.match(automationProgressStatus(s), /残高/);
+  assert.match(automationProgressDescription(s), /管理者.*残高.*接続テスト/);
+});
 
 test('administrator AI blockers wait automatically without owner reconfirmation', () => {
   for (const reason of [

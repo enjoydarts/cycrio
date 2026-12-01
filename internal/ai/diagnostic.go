@@ -43,6 +43,9 @@ func criteriaValues(m map[string]string) []string {
 // Select documented technical fields only. In particular FastAPI's input and
 // arbitrary context values may contain the complete submitted mail.
 func providerDiagnostic(m map[string]any, headers http.Header, r Request) error {
+	if r.Provider == TypeSafeProvider {
+		return nil
+	}
 	details := map[string]any{}
 	scalar := func(value any) any {
 		switch v := value.(type) {
@@ -219,7 +222,7 @@ func responseDiagnostic(reason string, status int, headers http.Header, r Reques
 // this adapter, never in user input or untrusted provider messages.
 func failureDiagnostic(code string, status int, m map[string]any, headers http.Header, r Request) error {
 	provider := "unknown"
-	if oneOf(r.Provider, "liquid", "openrouter", "openai", "anthropic") {
+	if oneOf(r.Provider, "liquid", "openrouter", "openai", "anthropic", TypeSafeProvider) {
 		provider = r.Provider
 	}
 	prefix := fmt.Sprintf("%s (provider=%s, HTTP %d)", code, provider, status)

@@ -16,6 +16,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const ProviderTypeSafe = "typesafe"
+
 var (
 	ErrInvalid     = errors.New("invalid credential request")
 	ErrConflict    = errors.New("credential version conflict")
@@ -66,7 +68,7 @@ func NewService(repository Repository, keyring *secretstore.Keyring) *Service {
 }
 func validProvider(provider string) bool {
 	switch provider {
-	case "liquid", "openrouter", "openai", "anthropic", "resend", "clerk_backend", "clerk_webhook", "resend_webhook", "gmail_oauth", "outlook_oauth", "healthchecks", "posthog", "onesignal":
+	case "liquid", ProviderTypeSafe, "openrouter", "openai", "anthropic", "resend", "clerk_backend", "clerk_webhook", "resend_webhook", "gmail_oauth", "gmail_mcp_oauth", "outlook_oauth", "healthchecks", "posthog", "onesignal":
 		return true
 	}
 	return false

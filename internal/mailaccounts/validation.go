@@ -67,7 +67,7 @@ func validFolders(items []RemoteFolder) bool {
 }
 func validErrorCode(s string) bool {
 	switch s {
-	case "authentication_failed", "tls_failed", "connection_failed", "timeout", "response_too_large", "folder_limit", "invalid_response", "credentials_unavailable", "cancelled", "lease_expired":
+	case "authentication_failed", "tls_failed", "connection_failed", "timeout", "response_too_large", "folder_limit", "invalid_response", "credentials_unavailable", "cancelled", "lease_expired", "reauthorization_required", "gmail_mcp_quota_exceeded":
 		return true
 	}
 	return false

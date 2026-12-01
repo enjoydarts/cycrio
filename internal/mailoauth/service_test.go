@@ -59,7 +59,7 @@ func (r *pendingRepository) SaveConnection(context.Context, Pending, Token) erro
 
 func TestOAuthBeginBindsPKCEOwnerAndBrowserWithoutLeakingVerifier(t *testing.T) {
 	r := &pendingRepository{}
-	c := Config{ClientID: "client", ClientSecret: "secret", RedirectURI: "http://localhost:8090/v1/mail/oauth/callback/gmail"}
+	c := oauthConfig("gmail")
 	encoded, _ := json.Marshal(c)
 	s := NewService(r, func(context.Context, string) ([]byte, error) { return encoded, nil }, NewClient(nil))
 	owner, account := uuid.NewString(), uuid.NewString()
@@ -70,7 +70,7 @@ func TestOAuthBeginBindsPKCEOwnerAndBrowserWithoutLeakingVerifier(t *testing.T) 
 	u, _ := url.Parse(b.AuthorizationURL)
 	q := u.Query()
 	digest := sha256.Sum256([]byte(r.state.Verifier))
-	if r.state.OwnerID != owner || r.state.AccountID != account || q.Get("code_challenge") != base64.RawURLEncoding.EncodeToString(digest[:]) || q.Get("state") == "" {
+	if r.state.OwnerID != owner || r.state.AccountID != account || r.state.GmailMCPProject != c.ProjectID || q.Get("code_challenge") != base64.RawURLEncoding.EncodeToString(digest[:]) || q.Get("state") == "" {
 		t.Fatal("OAuth binding missing")
 	}
 	if r.stateHash == q.Get("state") || r.browserHash == b.BrowserToken {
@@ -103,12 +103,15 @@ func TestOAuthCallbackExchangesOnceAndConsumesDenialAndExpiredState(t *testing.T
 	encoded, _ := json.Marshal(oauthConfig("gmail"))
 	calls := 0
 	client := NewClient(&http.Client{Transport: oauthTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() == "https://openidconnect.googleapis.com/v1/userinfo" {
+			return oauthResponse(200, syntheticGoogleUserInfo), nil
+		}
 		calls++
 		_ = req.ParseForm()
 		if req.Form.Get("code_verifier") != r.state.Verifier || req.Form.Get("code") != "user-code" {
 			t.Fatal("exchange proof mismatch")
 		}
-		return oauthResponse(200, `{"access_token":"synthetic-access","refresh_token":"synthetic-refresh","token_type":"Bearer","scope":"https://www.googleapis.com/auth/gmail.readonly","expires_in":3600}`), nil
+		return oauthResponse(200, `{"access_token":"synthetic-access","refresh_token":"synthetic-refresh","token_type":"Bearer","scope":"`+syntheticGoogleScope+`","expires_in":3600}`), nil
 	})})
 	s := NewService(r, func(context.Context, string) ([]byte, error) { return append([]byte(nil), encoded...), nil }, client)
 	begin := func() BeginResult {
@@ -146,11 +149,14 @@ func TestOAuthCallbackFencesConfigurationExchangeAndSaveAfterConsumingState(t *t
 			encoded, _ := json.Marshal(oauthConfig("gmail"))
 			callback, resolves, exchanges := false, 0, 0
 			client := NewClient(&http.Client{Transport: oauthTransport(func(req *http.Request) (*http.Response, error) {
-				exchanges++
 				if !r.guarded {
 					t.Error("token exchange outside erasure fence")
 				}
-				return oauthResponse(200, `{"access_token":"synthetic-access","refresh_token":"synthetic-refresh","token_type":"Bearer","scope":"https://www.googleapis.com/auth/gmail.readonly","expires_in":3600}`), nil
+				if req.URL.String() == "https://openidconnect.googleapis.com/v1/userinfo" {
+					return oauthResponse(200, syntheticGoogleUserInfo), nil
+				}
+				exchanges++
+				return oauthResponse(200, `{"access_token":"synthetic-access","refresh_token":"synthetic-refresh","token_type":"Bearer","scope":"`+syntheticGoogleScope+`","expires_in":3600}`), nil
 			})})
 			s := NewService(r, func(context.Context, string) ([]byte, error) {
 				if callback {
@@ -173,6 +179,35 @@ func TestOAuthCallbackFencesConfigurationExchangeAndSaveAfterConsumingState(t *t
 				}
 			} else if err != nil || resolves != 1 || exchanges != 1 || !r.saved || r.savedOutsideFence || r.guardOwner != r.state.OwnerID {
 				t.Fatal("active callback lost owner fence", err, resolves, exchanges, r.saved, r.guardOwner)
+			}
+		})
+	}
+}
+
+func TestGmailOAuthInvalidatesPendingFromLegacyOrRotatedClient(t *testing.T) {
+	for _, tc := range []struct{ name, clientID, project string }{
+		{"legacy", "client-version", ""},
+		{"rotated", "old-client-version", "synthetic-gmail"},
+		{"different project", "client-version", "other-gmail-project"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &pendingRepository{}
+			encoded, _ := json.Marshal(oauthConfig("gmail"))
+			client := NewClient(&http.Client{Transport: oauthTransport(func(*http.Request) (*http.Response, error) {
+				t.Fatal("stale pending attempt reached an external endpoint")
+				return nil, nil
+			})})
+			s := NewService(r, func(context.Context, string) ([]byte, error) { return append([]byte(nil), encoded...), nil }, client)
+			b, err := s.Begin(context.Background(), uuid.NewString(), uuid.NewString(), BeginInput{Provider: "gmail", Label: "Mail"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.state.ClientID, r.state.GmailMCPProject = tc.clientID, tc.project
+			if err := s.Callback(context.Background(), "gmail", b.State, "code", b.BrowserToken); !errors.Is(err, mailaccounts.ErrConflict) || r.saved {
+				t.Fatalf("stale state was accepted: %v", err)
+			}
+			if err := s.Callback(context.Background(), "gmail", b.State, "code", b.BrowserToken); !errors.Is(err, mailaccounts.ErrNotFound) {
+				t.Fatalf("stale state survived callback: %v", err)
 			}
 		})
 	}

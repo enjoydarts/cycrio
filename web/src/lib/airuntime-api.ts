@@ -17,6 +17,16 @@ export const stages = [
   'price_research',
 ] as const;
 export const scopes = ['user', 'admin_test', 'system'] as const;
+export const typesafeOutcomes = [
+  'typesafe_auth',
+  'typesafe_context_limit',
+  'typesafe_insufficient_balance',
+  'typesafe_invalid_request',
+  'typesafe_rate_limited',
+  'typesafe_redirect',
+  'typesafe_timeout',
+  'typesafe_unavailable',
+] as const;
 export const outcomes = [
   'success',
   'invalid_request',
@@ -40,6 +50,7 @@ export const outcomes = [
   'credentials_unavailable',
   'recording_failed',
   'lease_expired',
+  ...typesafeOutcomes,
 ] as const;
 export type ModelRef = {
   id: string;
@@ -99,6 +110,12 @@ export type TestRun = {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+};
+export type TestRequest = {
+  expected_version: number;
+  profile_id: string;
+  request_id: string;
+  confirm_typesafe_test_cost?: true;
 };
 export type RuntimeState = {
   version: number;
@@ -625,11 +642,7 @@ export function createAIRuntimeAPI(
       );
     },
     async requestTest(
-      input: {
-        expected_version: number;
-        profile_id: string;
-        request_id: string;
-      },
+      input: TestRequest,
       token: TokenProvider,
       signal?: AbortSignal,
     ) {
@@ -639,6 +652,9 @@ export function createAIRuntimeAPI(
           expected_version,
           profile_id,
           request_id,
+          ...(input.confirm_typesafe_test_cost === true
+            ? { confirm_typesafe_test_cost: true }
+            : {}),
         }),
       );
     },

@@ -8,13 +8,15 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-const latestMigrationVersion = 52
+const latestMigrationVersion = 55
 
 // Budget tables first exist in v35 and are not legacy records in snapshots
 // compared against earlier schemas. Exclude only these explicit new tables;
 // empty legacy tables must remain covered by the record comparisons.
 func preBudgetMigrationTable(table string) bool {
 	switch table {
+	case "gmail_ai_eligibility", "gmail_ai_eligibility_audit", "gmail_mcp_account_bindings", "gmail_mcp_project_usage", "gmail_mcp_owner_usage", "typesafe_provider_holds":
+		return false
 	case "notification_review_pending", "notification_review_state", "notification_review_runs", "notification_review_seen", "notification_review_sources", "healthchecks_ping_schedule", "push_devices", "push_device_challenges", "push_device_requests", "notification_push_targets":
 		return false
 	case "subscription_scheduled_changes", "subscription_scheduled_change_sources", "research_call_traces", "research_call_costs", "price_research_items", "ai_user_budgets", "ai_user_budget_audit", "user_erasure_requests", "erased_identities", "erased_resend_email_receipts", "anonymous_ai_costs", "erased_ai_call_receipts", "anonymous_ai_cost_revisions", "anonymous_audit_counts", "clerk_erasure_outbox":
@@ -76,3 +78,8 @@ func mailConnectionMigrationColumns(table string) []string {
 		return []string{}
 	}
 }
+
+// These provider registrations and the initial Jev price postdate the
+// cross-migration snapshots. Keep checking every legacy row in those tables.
+const legacyProviderSeedFilter = `COALESCE(to_jsonb(t)->>'provider','') NOT IN ('clerk_webhook','resend_webhook','gmail_oauth','outlook_oauth','clerk_backend','healthchecks','posthog','onesignal','typesafe','gmail_mcp_oauth')
+ AND COALESCE(to_jsonb(t)->>'id','')<>'bc5d36f1-cc42-4d7d-9c84-a156115be272'`

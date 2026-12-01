@@ -16,7 +16,11 @@ import (
 
 func automaticFixture(t *testing.T) (processingFixture, *MailAutomationRepository, mailautomation.Input) {
 	t.Helper()
-	f := processingSetup(t)
+	return automaticFixtureForProcessing(t, processingSetup(t))
+}
+
+func automaticFixtureForProcessing(t *testing.T, f processingFixture) (processingFixture, *MailAutomationRepository, mailautomation.Input) {
+	t.Helper()
 	s := fullEmailPolicy(t, f, true, 1)
 	in := mailautomation.Input{ExpectedAccountVersion: 1, RuntimeVersion: f.in.RuntimeVersion, ProfileID: f.in.ProfileID, PolicyVersion: s.Policy.Version, Since: "2025-01-01", Before: "2026-01-01", FullEmail: true, IntervalSeconds: 300, Confirmed: true, AutoRegister: true, RequestID: uuid.NewString()}
 	return f, NewMailAutomationRepository(f.runtime.pool), in

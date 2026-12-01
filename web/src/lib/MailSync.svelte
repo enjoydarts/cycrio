@@ -3,7 +3,11 @@
   import ActionGroup from './ActionGroup.svelte';
   import { onMount } from 'svelte';
   import type { TokenProvider } from './api.ts';
-  import type { MailAccount, ProbeError } from './mail-api.ts';
+  import {
+    gmailConnectionReasons,
+    type MailAccount,
+    type ProbeError,
+  } from './mail-api.ts';
   import {
     validSyncRange,
     type MailSyncAPI,
@@ -59,6 +63,7 @@
     cancelled: '同期を取消済み',
   };
   const reasons: Record<ProbeError, string> = {
+    ...gmailConnectionReasons,
     '': '',
     authentication_failed:
       '認証に失敗しました。接続情報を更新し、接続確認を実行してください。',

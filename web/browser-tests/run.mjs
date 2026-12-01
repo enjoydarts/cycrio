@@ -225,6 +225,35 @@ try {
       cmd: 'Emulation.setDeviceMetricsOverride',
       params: { width, height: 1100, deviceScaleFactor: 1, mobile: false },
     });
+    await visit('gmail-eligibility', width);
+    const eligibilitySave = button('Gmail の適格性を保存');
+    await wait(`${eligibilitySave} !== undefined`);
+    assert.equal(await js(`return ${eligibilitySave}.disabled`), true);
+    assert.deepEqual(
+      await js('return window.browserTest.requests.map(r=>r.method)'),
+      ['GET'],
+    );
+    await input(field('TypeSafe の組織 ID'), 'synthetic-org');
+    await input(field('確認の有効期限（日本時間）'), '2035-06-15T09:00');
+    await input(field('TypeSafe の確認根拠 ID'), 'ref/primary');
+    await input(field('OpenRouter の確認根拠 ID'), 'ref/secondary');
+    await click(field('TypeSafe の組織で ZDR が有効'));
+    assert.equal(await js(`return ${eligibilitySave}.disabled`), true);
+    await click(field('OpenRouter の固定配信先で ZDR'));
+    await click(eligibilitySave);
+    await wait(
+      "document.body.innerText.includes('Gmail の送信先の適格性を保存しました')",
+    );
+    await layout();
+    if (width !== 320)
+      await screenshot(
+        `gmail-eligibility-${width === 390 ? 'mobile' : 'desktop'}`,
+      );
+    await click(button('Gmail の適格性確認を取り消す'));
+    await wait(
+      "document.body.innerText.includes('Gmail の適格性確認を取り消しました')",
+    );
+    await layout();
     await visit('mail-frankly', width);
     await wait(button('＋ メールを接続') + '!==undefined');
     await click(button('＋ メールを接続'));

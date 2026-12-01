@@ -1,8 +1,10 @@
 <script lang="ts">
   import AdminCredentials from '../src/lib/AdminCredentials.svelte';
+  import GmailEligibility from '../src/lib/GmailEligibility.svelte';
   import MailAccounts from '../src/lib/MailAccounts.svelte';
   import { createMailAPI } from '../src/lib/mail-api.ts';
   import { createMailProcessingAPI } from '../src/lib/mail-processing-api.ts';
+  import { processingPolicy } from '../src/lib/mail-processing-fixtures.ts';
   import { createAPI } from '../src/lib/api.ts';
   import SubscriptionForm from '../src/lib/SubscriptionForm.svelte';
   import PriceResearch from '../src/lib/PriceResearch.svelte';
@@ -50,6 +52,7 @@
   import { overviewFixture } from '../src/lib/overview-fixtures.ts';
   import { installAPI, resultID } from './synthetic-api.ts';
   import '../src/lib/daily.css';
+  import '../src/lib/setup.css';
 
   const mode = new URL(location.href).searchParams.get('mode') ?? 'register';
   const initial = {
@@ -135,6 +138,15 @@
         : initial,
   );
   const mailAPI = createMailAPI('/synthetic');
+  const gmailEligibilityAPI = createMailProcessingAPI('/synthetic');
+  const gmailPolicy = {
+    ...processingPolicy().policy!,
+    profile_id: initial.id,
+    version: 1,
+    enabled: true,
+    primary_confirmed: true,
+    secondary_confirmed: true,
+  };
   const listMail = async () => [
     mailAccount({ id: initial.id, label: '合成接続', state: 'ready' }),
   ];
@@ -310,6 +322,19 @@
       token={async () => 'synthetic'}
       onDenied={denied}
     />
+  </main>
+{:else if mode === 'gmail-eligibility'}
+  <main class="setup-ui library-page">
+    <LibraryPanel>
+      <GmailEligibility
+        api={gmailEligibilityAPI}
+        token={async () => 'synthetic'}
+        onDenied={denied}
+        policy={gmailPolicy}
+        profileID={initial.id}
+        onDirty={() => {}}
+      />
+    </LibraryPanel>
   </main>
 {:else if mode === 'price-research'}
   <main>

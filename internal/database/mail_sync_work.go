@@ -248,7 +248,7 @@ func (r *MailSyncRepository) Finish(ctx context.Context, l mailsync.Lease, p mai
 	}
 	// A known authorization or UID reset still needs confirmation, even if
 	// its response arrives after the read-only discovery lease has expired.
-	confirmation := code == "uid_validity_changed" || code == "authentication_failed" || code == "credentials_unavailable"
+	confirmation := code == "uid_validity_changed" || code == "authentication_failed" || code == "credentials_unavailable" || code == "reauthorization_required" || code == "gmail_mcp_resync_required" || code == "gmail_mcp_content_omitted"
 	if !w.alive && !(w.automation != "" && confirmation) {
 		code = "lease_expired"
 	}
@@ -262,7 +262,9 @@ func (r *MailSyncRepository) Finish(ctx context.Context, l mailsync.Lease, p mai
 		if w.automation != "" {
 			if code == "timeout" || code == "connection_failed" || code == "invalid_response" || code == "lease_expired" {
 				e = retryAutomaticDiscovery(ctx, tx, w, code)
-			} else if code == "uid_validity_changed" || code == "authentication_failed" || code == "credentials_unavailable" {
+			} else if code == "gmail_mcp_quota_exceeded" {
+				e = deferGmailSyncQuota(ctx, tx, w, p.RetryAt)
+			} else if confirmation {
 				e = pauseAutomation(ctx, tx, w.automation, code)
 			} else {
 				e = suspendAutomation(ctx, tx, w.automation, code)
@@ -270,6 +272,13 @@ func (r *MailSyncRepository) Finish(ctx context.Context, l mailsync.Lease, p mai
 			if e != nil {
 				return diagnostics.Wrap(mailsync.ErrUnavailable, e)
 			}
+		}
+		if code == "reauthorization_required" || code == "authentication_failed" {
+			if e := markGmailNeedsReauth(ctx, tx, w.owner, w.account); e != nil {
+				return e
+			}
+		}
+		if w.automation != "" {
 			if e := tx.Commit(ctx); e != nil {
 				return diagnostics.Wrap(mailsync.ErrUnavailable, e)
 			}

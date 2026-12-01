@@ -11,8 +11,22 @@ export const probeErrors = [
   'credentials_unavailable',
   'cancelled',
   'lease_expired',
+  'reauthorization_required',
+  'gmail_mcp_quota_exceeded',
+  'gmail_mcp_resync_required',
+  'gmail_mcp_content_omitted',
 ] as const;
 export type ProbeError = (typeof probeErrors)[number];
+export const gmailConnectionReasons = {
+  reauthorization_required:
+    '旧 Gmail REST の連携から切り替える場合は新しい Gmail MCP 接続を追加してください。すでに Gmail MCP を使っている場合は、同じ Google アカウントで再認証してください。',
+  gmail_mcp_quota_exceeded:
+    'Gmail MCP の利用枠に達しました。利用枠が回復してから同期できます。',
+  gmail_mcp_resync_required:
+    'Gmail の同期位置を引き継げません。取り込みたい期間を指定して同期してください。',
+  gmail_mcp_content_omitted:
+    'Gmail 側で取得できないメッセージがあり、この期間の同期を完了できませんでした。',
+} as const;
 export type MailProbe = {
   id: string;
   account_id: string;
@@ -63,6 +77,11 @@ export type OAuthStart = {
   provider: OAuthProvider;
   label: string;
   expected_version: number;
+};
+export type GmailRetentionInventory = {
+  records: Record<string, number>;
+  mixed_source_contracts: number;
+  unresolved: string[];
 };
 export type ProbeInput = { expected_version: number; request_id: string };
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -269,6 +288,42 @@ export function createMailAPI(base: string, fetcher: typeof fetch = fetch) {
     return result;
   };
   return {
+    async gmailRetentionInventory(
+      id: string,
+      token: TokenProvider,
+      signal?: AbortSignal,
+    ): Promise<GmailRetentionInventory> {
+      const value = await request(
+        `${path(id)}/gmail-retention-inventory`,
+        token,
+        signal,
+      );
+      const count = (n: unknown): n is number =>
+        typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+      const key = (name: unknown): name is string =>
+        typeof name === 'string' && /^[a-z][a-z_]{0,79}$/.test(name);
+      if (
+        !record(value) ||
+        !record(value.records) ||
+        !count(value.mixed_source_contracts) ||
+        !Array.isArray(value.unresolved) ||
+        value.unresolved.length > 100 ||
+        !value.unresolved.every(key)
+      )
+        return invalid();
+      const records: Record<string, number> = {};
+      const entries = Object.entries(value.records);
+      if (entries.length > 100) return invalid();
+      for (const [name, n] of entries) {
+        if (!key(name) || !count(n)) return invalid();
+        records[name] = n;
+      }
+      return {
+        records,
+        mixed_source_contracts: value.mixed_source_contracts,
+        unresolved: [...value.unresolved],
+      };
+    },
     async oauthProviders(
       token: TokenProvider,
       signal?: AbortSignal,
@@ -452,6 +507,11 @@ export function createMailAPI(base: string, fetcher: typeof fetch = fetch) {
 type CompleteMailAPI = ReturnType<typeof createMailAPI>;
 export type MailAPI = Omit<
   CompleteMailAPI,
-  'listHistory' | 'oauthProviders' | 'startOAuth'
+  'listHistory' | 'oauthProviders' | 'startOAuth' | 'gmailRetentionInventory'
 > &
-  Partial<Pick<CompleteMailAPI, 'oauthProviders' | 'startOAuth'>>;
+  Partial<
+    Pick<
+      CompleteMailAPI,
+      'oauthProviders' | 'startOAuth' | 'gmailRetentionInventory'
+    >
+  >;

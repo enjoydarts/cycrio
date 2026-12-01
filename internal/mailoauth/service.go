@@ -36,6 +36,7 @@ type BeginResult struct {
 // Pending is serialized only into an encrypted, short-lived DB envelope.
 type Pending struct {
 	OwnerID, AccountID, Provider, Label, ClientID, Verifier string
+	GmailMCPProject                                         string `json:",omitempty"`
 	ExpectedVersion                                         int64
 	ExpiresAt                                               time.Time
 }
@@ -136,6 +137,9 @@ func (s *Service) Begin(ctx context.Context, owner, account string, in BeginInpu
 		}))
 	}
 	p := Pending{OwnerID: owner, AccountID: account, Provider: in.Provider, Label: label, ExpectedVersion: in.ExpectedVersion, ClientID: id, Verifier: verifier, ExpiresAt: time.Now().UTC().Add(10 * time.Minute)}
+	if in.Provider == "gmail" {
+		p.GmailMCPProject = c.ProjectID
+	}
 	if e = s.repo.SavePending(ctx, ProofHash(state), ProofHash(browser), p); e != nil {
 		return BeginResult{}, e
 	}
@@ -156,9 +160,24 @@ func (s *Service) Callback(ctx context.Context, provider, state, code, browser s
 		return mailaccounts.ErrNotFound
 	}
 	return s.repo.WithUserOperation(ctx, p.OwnerID, func(ctx context.Context) error {
+		if provider == "gmail" {
+			if !ValidGmailMCPProject(p.GmailMCPProject) {
+				return mailaccounts.ErrConflict
+			}
+			current, e := s.repo.ActiveClient(ctx, provider)
+			if errors.Is(e, mailaccounts.ErrNotFound) || e == nil && current != p.ClientID {
+				return mailaccounts.ErrConflict
+			}
+			if e != nil {
+				return diagnostics.Wrap(mailaccounts.ErrUnavailable, diagnostics.Snapshot(e, diagnostics.ScrubText))
+			}
+		}
 		c, e := s.config(ctx, provider, p.ClientID)
 		if e != nil {
 			return e
+		}
+		if provider == "gmail" && c.ProjectID != p.GmailMCPProject {
+			return mailaccounts.ErrConflict
 		}
 		token, e := s.client.Exchange(ctx, provider, c, code, p.Verifier)
 		if e != nil {

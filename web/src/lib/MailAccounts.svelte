@@ -9,8 +9,14 @@
   import ActionLink from './ActionLink.svelte';
   import { onMount } from 'svelte';
   import type { TokenProvider } from './api.ts';
-  import type { MailAPI, MailAccount, ProbeError } from './mail-api.ts';
+  import {
+    gmailConnectionReasons,
+    type MailAPI,
+    type MailAccount,
+    type ProbeError,
+  } from './mail-api.ts';
   import MailSync from './MailSync.svelte';
+  import GmailRetentionInventory from './GmailRetentionInventory.svelte';
   import type { MailSyncAPI } from './mail-sync-api.ts';
   import type { SyncRequests } from './mail-sync-controller.ts';
   import Modal from './Modal.svelte';
@@ -101,6 +107,7 @@
     not_found: '対象の接続情報が見つかりません。最新の状態に更新してください。',
   };
   const reasons: Record<ProbeError, string> = {
+    ...gmailConnectionReasons,
     '': '',
     authentication_failed:
       '認証に失敗しました。接続情報の更新または再認証を行ってください。',
@@ -566,9 +573,19 @@
                   管理者によるメール連携アプリの準備待ちです。準備が完了すると接続できます。
                 </p>{:else}<p class="mail-help">
                   {view.form.provider === 'gmail'
-                    ? '個人 Gmail と Google Workspace に対応しています。Workspace の組織設定により、管理者の許可が必要な場合があります。'
+                    ? 'Gmail MCP に読み取り専用で接続します。'
                     : '個人の Outlook.com / Hotmail アカウントに対応しています。'}
                 </p>{/if}
+              {#if view.form.provider === 'gmail'}
+                <p class="mail-help">
+                  旧 Gmail REST から切り替える場合は、新しい Gmail MCP
+                  接続を追加してください。別の接続をまたいだ重複判定は行われないため、切り替え後の期間だけを指定して取り込んでください。
+                </p>
+                <p class="mail-help">
+                  すでに Gmail MCP を使っている場合は、同じ Google
+                  アカウントで再認証してください。
+                </p>
+              {/if}
             {/if}
             <div class="mail-actions">
               <Button
@@ -731,6 +748,16 @@
                   }}
                 />{/key}
             </details>{/if}
+          {#if account.provider === 'gmail' && api.gmailRetentionInventory}
+            {#key account.id}
+              <GmailRetentionInventory
+                accountID={account.id}
+                read={api.gmailRetentionInventory}
+                {token}
+                {onDenied}
+              />
+            {/key}
+          {/if}
           {#if account.state === 'disconnected'}
             <section class="mail-step" aria-label="接続設定の削除">
               <h4>接続設定の削除</h4>

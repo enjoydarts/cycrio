@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'not_found';
 export const credentialProviders = [
   'liquid',
+  'typesafe',
   'openrouter',
   'openai',
   'anthropic',
@@ -15,6 +16,7 @@ export const credentialProviders = [
   'clerk_webhook',
   'resend_webhook',
   'gmail_oauth',
+  'gmail_mcp_oauth',
   'outlook_oauth',
   'healthchecks',
   'posthog',

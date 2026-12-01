@@ -66,6 +66,7 @@ type PageRequest struct {
 	Limit       int    `json:"-"`
 }
 type Page struct {
+	RetryAt        time.Time            `json:"-"`
 	CursorEnvelope secretstore.Envelope `json:"-"`
 	RemoteIDs      []string             `json:"-"`
 	Cursor         string               `json:"-"`

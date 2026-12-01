@@ -24,6 +24,22 @@ func CurrentPrimaryTerms() Terms {
 	return Terms{ID: "liquid-standard-2026-09-30", Version: "2026-09-30", SourceURL: "https://www.liquid.ai/terms-conditions", Summary: "Liquid AI標準規約（2026-09-30、§6）では、提供コンテンツが保持され、モデルの学習・微調整・評価・改善へ利用され得るとされています。固定の保持日数は記載されていません。一次D1はZDRではありません。別途の個別契約が優先する場合があります。", TrainingPermitted: true}
 }
 
+func PrimaryTermsFor(provider string) Terms {
+	if provider == "typesafe" {
+		return Terms{ID: "typesafe-direct-2026-12-01", Version: GmailTermsVersion, SourceURL: "https://docs.typesafe.ai/legal", Summary: "TypeSafe直接APIの公開条件に従います。組織に適用されるZDR、保持・消去、テレメトリーの扱いは管理者が確認します。Gmail由来データの送信には、両処理先について別途適格性の確認が必要です。"}
+	}
+	return CurrentPrimaryTerms()
+}
+
+func primaryTermsByID(id string) (Terms, bool) {
+	for _, provider := range []string{"liquid", "typesafe"} {
+		if current := PrimaryTermsFor(provider); current.ID == id {
+			return current, true
+		}
+	}
+	return Terms{}, false
+}
+
 // Version is the date these published terms were reviewed, not an account's
 // negotiated retention setting. Neither direct API is assumed to have ZDR.
 func CurrentSecondaryTerms(provider string) (Terms, bool) {
@@ -103,10 +119,11 @@ func ValidStandardPolicy(in StandardPolicyInput) bool {
 	primary := in.PrimaryRetention
 	switch in.PrimaryMode {
 	case "standard":
-		if in.PrimaryTermsID != CurrentPrimaryTerms().ID || primary != "" {
+		terms, ok := primaryTermsByID(in.PrimaryTermsID)
+		if !ok || primary != "" {
 			return false
 		}
-		primary = CurrentPrimaryTerms().Summary
+		primary = terms.Summary
 	case "custom":
 		if in.PrimaryTermsID != "" {
 			return false
@@ -148,8 +165,11 @@ func StandardProofCurrent(p Policy) bool {
 		return false
 	}
 	if proof.PrimaryMode != "custom" {
-		current := CurrentPrimaryTerms()
-		if proof.PrimaryMode != "standard" || proof.PrimaryTerms == nil || proof.PrimaryTerms.ID != current.ID || proof.PrimaryTerms.Version != current.Version {
+		if proof.PrimaryMode != "standard" || proof.PrimaryTerms == nil {
+			return false
+		}
+		current, ok := primaryTermsByID(proof.PrimaryTerms.ID)
+		if !ok || proof.PrimaryTerms.Version != current.Version {
 			return false
 		}
 	}

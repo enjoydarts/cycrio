@@ -33,8 +33,8 @@ func TestMailOAuthStateIsEncryptedSingleUseAndOwnerBound(t *testing.T) {
 		t.Fatal(e)
 	}
 	cs := credentials.NewService(NewCredentialRepository(pool), keys)
-	config, _ := json.Marshal(mailoauth.Config{ClientID: "dummy-client", ClientSecret: "dummy-secret", RedirectURI: "http://localhost:8090/v1/mail/oauth/callback/gmail"})
-	if _, e = cs.Put(ctx, owner.ID, "gmail_oauth", 0, string(config)); e != nil {
+	config, _ := json.Marshal(mailoauth.Config{ClientID: "dummy-client", ClientSecret: "dummy-secret", RedirectURI: "http://localhost:8090/v1/mail/oauth/callback/gmail", ProjectID: "synthetic-gmail", Standard: true})
+	if _, e = cs.Put(ctx, owner.ID, mailoauth.GmailMCPCredentialProvider, 0, string(config)); e != nil {
 		t.Fatal(e)
 	}
 	r := NewMailOAuthRepository(pool, keys)
@@ -42,7 +42,7 @@ func TestMailOAuthStateIsEncryptedSingleUseAndOwnerBound(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	p := mailoauth.Pending{OwnerID: owner.ID, AccountID: uuid.NewString(), Provider: "gmail", Label: "Gmail", ClientID: client, Verifier: "private-verifier", ExpiresAt: time.Now().Add(time.Minute)}
+	p := mailoauth.Pending{OwnerID: owner.ID, AccountID: uuid.NewString(), Provider: "gmail", Label: "Gmail", ClientID: client, Verifier: "private-verifier", GmailMCPProject: "synthetic-gmail", ExpiresAt: time.Now().Add(time.Minute)}
 	if e = r.SavePending(ctx, "hash-state", "hash-browser", p); e != nil {
 		t.Fatal(e)
 	}
@@ -63,7 +63,7 @@ func TestMailOAuthStateIsEncryptedSingleUseAndOwnerBound(t *testing.T) {
 	if _, e = r.ConsumePending(ctx, "gmail", "hash-state", "hash-browser"); !errors.Is(e, mailaccounts.ErrNotFound) {
 		t.Fatal("state replay accepted", e)
 	}
-	token := mailoauth.Token{AccessToken: "dummy-access", RefreshToken: "dummy-refresh", Expiry: time.Now().Add(time.Hour)}
+	token := mailoauth.Token{AccessToken: "dummy-access", RefreshToken: "dummy-refresh", Expiry: time.Now().Add(time.Hour), GmailSubject: "synthetic-subject"}
 	if e = r.SaveConnection(ctx, p, token); e != nil {
 		t.Fatal(e)
 	}
@@ -128,8 +128,22 @@ func TestMailOAuthStateIsEncryptedSingleUseAndOwnerBound(t *testing.T) {
 		s.Password = []byte("rotated-refresh")
 		return s, nil
 	})
-	if e != nil || string(secret.Password) != "rotated-refresh" {
+	if e != nil || string(secret.Password) != "rotated-refresh" || secret.GmailMCPProject != p.GmailMCPProject || secret.GmailSubject != token.GmailSubject {
 		t.Fatal("refresh update", e)
+	}
+	for _, update := range []func(mailaccounts.ConnectionSecret) mailaccounts.ConnectionSecret{
+		func(s mailaccounts.ConnectionSecret) mailaccounts.ConnectionSecret {
+			s.GmailSubject = "different-subject"
+			return s
+		},
+		func(s mailaccounts.ConnectionSecret) mailaccounts.ConnectionSecret {
+			s.GmailMCPProject = "different-project"
+			return s
+		},
+	} {
+		if _, e = r.WithConnection(ctx, v, func(s mailaccounts.ConnectionSecret) (mailaccounts.ConnectionSecret, error) { return update(s), nil }); !errors.Is(e, mailaccounts.ErrUnavailable) {
+			t.Fatal("token rotation changed binding", e)
+		}
 	}
 	accounts := NewMailAccountRepository(pool)
 	disconnected, e := accounts.Disconnect(ctx, owner.ID, p.AccountID, list[0].Version)
@@ -171,6 +185,98 @@ func TestMailOAuthStateIsEncryptedSingleUseAndOwnerBound(t *testing.T) {
 	if _, e = r.ConsumePending(ctx, "gmail", "stop-state", "stop-browser"); !errors.Is(e, mailaccounts.ErrNotFound) {
 		t.Fatal("stopped owner consumed state", e)
 	}
+}
+
+func TestGmailMCPOAuthCannotAdoptLegacyOrDifferentAccount(t *testing.T) {
+	identity, pool := testStore(t)
+	ctx := context.Background()
+	owner, err := identity.AllowIdentity(ctx, "https://oauth-mcp.example.test", "owner", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "keys.json")
+	if err := secretstore.Initialize(path); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := secretstore.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentialsService := credentials.NewService(NewCredentialRepository(pool), keys)
+	legacyConfig, _ := json.Marshal(mailoauth.Config{ClientID: "legacy-client", ClientSecret: "legacy-secret", RedirectURI: "https://example.test/v1/mail/oauth/callback/gmail"})
+	if _, err := credentialsService.Put(ctx, owner.ID, "gmail_oauth", 0, string(legacyConfig)); err != nil {
+		t.Fatal(err)
+	}
+	var legacyClient string
+	if err := pool.QueryRow(ctx, `SELECT id FROM credential_versions WHERE provider='gmail_oauth' AND state='active'`).Scan(&legacyClient); err != nil {
+		t.Fatal(err)
+	}
+	accounts := NewMailAccountRepository(pool)
+	repo := NewMailOAuthRepository(pool, keys)
+	if _, err := repo.ActiveClient(ctx, "gmail"); !errors.Is(err, mailaccounts.ErrNotFound) {
+		t.Fatal("legacy client made Gmail MCP ready", err)
+	}
+	config, _ := json.Marshal(mailoauth.Config{ClientID: "mcp-client", ClientSecret: "mcp-secret", RedirectURI: "https://example.test/v1/mail/oauth/callback/gmail", ProjectID: "synthetic-gmail", Standard: true})
+	if _, err := credentialsService.Put(ctx, owner.ID, mailoauth.GmailMCPCredentialProvider, 0, string(config)); err != nil {
+		t.Fatal(err)
+	}
+	client, err := repo.ActiveClient(ctx, "gmail")
+	if err != nil || client == legacyClient {
+		t.Fatal("wrong current client", err)
+	}
+	legacy := mailaccounts.CredentialVersion{ID: uuid.NewString(), OwnerID: owner.ID, AccountID: uuid.NewString(), Version: 1, Provider: "gmail"}
+	plain, _ := json.Marshal(mailaccounts.ConnectionSecret{Provider: "gmail", Login: []byte("gmail"), Password: []byte("synthetic-legacy-refresh"), OAuthClientID: legacyClient})
+	legacy.Envelope, err = keys.Seal(plain, mailaccounts.CredentialAAD(legacy))
+	clear(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := accounts.Save(ctx, owner.ID, legacy.AccountID, 0, "Legacy", legacy); err != nil {
+		t.Fatal(err)
+	}
+	p := mailoauth.Pending{OwnerID: owner.ID, AccountID: legacy.AccountID, Provider: "gmail", Label: "Synthetic", ClientID: client, GmailMCPProject: "synthetic-gmail", ExpectedVersion: 1, ExpiresAt: time.Now().Add(time.Minute)}
+	token := mailoauth.Token{AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh", Expiry: time.Now().Add(time.Hour), GmailSubject: "same-subject"}
+	if err := repo.SavePending(ctx, "legacy-reconnect", "browser", p); !errors.Is(err, mailaccounts.ErrConflict) {
+		t.Fatal("legacy reconnect was allowed", err)
+	}
+	if err := repo.SaveConnection(ctx, p, token); !errors.Is(err, mailaccounts.ErrConflict) {
+		t.Fatal("legacy identity was replaced", err)
+	}
+	p.AccountID, p.ExpectedVersion = uuid.NewString(), 0
+	if err := repo.SaveConnection(ctx, p, token); err != nil {
+		t.Fatal("new account could not be saved", err)
+	}
+	assertBindingVersion := func(want int64) {
+		t.Helper()
+		var version int64
+		var gotClient string
+		if err := pool.QueryRow(ctx, `SELECT account_credential_version,oauth_client_id FROM gmail_mcp_account_bindings WHERE owner_id=$1 AND account_id=$2`, p.OwnerID, p.AccountID).Scan(&version, &gotClient); err != nil || version != want || gotClient != client {
+			t.Fatal("account credential and client binding were not saved atomically", version, err)
+		}
+	}
+	assertBindingVersion(1)
+	p.ExpectedVersion = 1
+	if err := repo.SavePending(ctx, "mcp-reconnect", "browser", p); err != nil {
+		t.Fatal("verified account could not start reauth", err)
+	}
+	other := token
+	other.GmailSubject = "different-subject"
+	if err := repo.SaveConnection(ctx, p, other); !errors.Is(err, mailaccounts.ErrConflict) {
+		t.Fatal("different Gmail identity replaced account", err)
+	}
+	assertBindingVersion(1)
+	if err := repo.SaveConnection(ctx, p, token); err != nil {
+		t.Fatal("same Gmail account could not reauthorize", err)
+	}
+	assertBindingVersion(2)
+	if _, err := credentialsService.Put(ctx, owner.ID, mailoauth.GmailMCPCredentialProvider, 1, string(config)); err != nil {
+		t.Fatal(err)
+	}
+	p.ExpectedVersion = 2
+	if err := repo.SaveConnection(ctx, p, token); !errors.Is(err, mailaccounts.ErrConflict) {
+		t.Fatal("superseded credential version saved grant", err)
+	}
+	assertBindingVersion(2)
 }
 
 func TestMailOAuthOperationFenceRejectsInactiveOwnerAndDefersErasure(t *testing.T) {

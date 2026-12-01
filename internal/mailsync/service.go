@@ -97,7 +97,7 @@ func ErrorCode(err error) string {
 		code = p.Code
 	}
 	switch code {
-	case "authentication_failed", "tls_failed", "connection_failed", "timeout", "response_too_large", "folder_limit", "invalid_response", "credentials_unavailable", "cancelled", "lease_expired", "uid_validity_changed":
+	case "authentication_failed", "tls_failed", "connection_failed", "timeout", "response_too_large", "folder_limit", "invalid_response", "credentials_unavailable", "cancelled", "lease_expired", "uid_validity_changed", "reauthorization_required", "gmail_mcp_quota_exceeded", "gmail_mcp_resync_required", "gmail_mcp_content_omitted":
 		return code
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -248,6 +248,12 @@ func (s *Service) Execute(ctx context.Context, l Lease) error {
 	}
 	if code != "" {
 		page = Page{}
+		if code == "gmail_mcp_quota_exceeded" {
+			var adapter mailaccounts.AdapterError
+			if errors.As(e, &adapter) {
+				page.RetryAt = adapter.RetryAt
+			}
+		}
 		refs = nil
 	}
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -260,7 +266,7 @@ func recordDiscoveryFailure(ctx context.Context, err error) {
 		return
 	}
 	switch ErrorCode(err) {
-	case "authentication_failed", "credentials_unavailable", "cancelled", "uid_validity_changed", "folder_limit":
+	case "authentication_failed", "credentials_unavailable", "cancelled", "uid_validity_changed", "folder_limit", "reauthorization_required", "gmail_mcp_quota_exceeded", "gmail_mcp_resync_required", "gmail_mcp_content_omitted":
 		diagnostics.Record(ctx, err)
 	default:
 		diagnostics.RecordUnexpected(ctx, err)

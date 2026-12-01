@@ -123,11 +123,25 @@ func validateCandidateSource(ctx context.Context, tx pgx.Tx, owner, result strin
 	if protected {
 		return subscriptions.ErrConflict
 	}
-	var state string
+	var state, sourceAccount, sourceProvider, sourceState string
 	var count int
-	e := tx.QueryRow(ctx, `SELECT state,jsonb_array_length(events) FROM mail_processing_items WHERE owner_id=$1 AND id=$2 FOR SHARE`, owner, result).Scan(&state, &count)
+	e := tx.QueryRow(ctx, `SELECT i.state,jsonb_array_length(i.events),i.account_id,source_account.provider,source_account.state FROM mail_processing_items i
+ JOIN mail_accounts source_account ON source_account.owner_id=i.owner_id AND source_account.id=i.account_id
+ WHERE i.owner_id=$1 AND i.id=$2 FOR SHARE OF i`, owner, result).Scan(&state, &count, &sourceAccount, &sourceProvider, &sourceState)
 	if e != nil {
 		return subscriptionError(e)
+	}
+	if sourceProvider == "gmail" {
+		if sourceState != "ready" {
+			return subscriptions.ErrConflict
+		}
+		current, err := gmailMCPAccountCurrent(ctx, tx, owner, sourceAccount, true)
+		if err != nil {
+			return subscriptionError(err)
+		}
+		if !current {
+			return subscriptions.ErrConflict
+		}
 	}
 	if state != "succeeded" || index < 0 || index >= count {
 		return subscriptions.ErrInvalid

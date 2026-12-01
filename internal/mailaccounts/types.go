@@ -83,7 +83,10 @@ type Checker interface {
 }
 
 // AdapterError deliberately excludes server responses and underlying errors.
-type AdapterError struct{ Code string }
+type AdapterError struct {
+	Code    string
+	RetryAt time.Time `json:"-"`
+}
 
 func (e AdapterError) Error() string { return "mail connection check failed" }
 

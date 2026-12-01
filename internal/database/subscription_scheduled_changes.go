@@ -278,7 +278,8 @@ func (r *SubscriptionRepository) applyScheduledChange(ctx context.Context, owner
 	defer tx.Rollback(ctx)
 	var version int64
 	var deleted bool
-	if e = tx.QueryRow(ctx, `SELECT version,deleted_at IS NOT NULL FROM subscriptions WHERE owner_id=$1 AND id=$2 FOR UPDATE`, owner, id).Scan(&version, &deleted); e != nil {
+	var sourceUnavailable bool
+	if e = tx.QueryRow(ctx, `SELECT version,deleted_at IS NOT NULL,`+hasUnavailableGmailContractSource("subscriptions.owner_id", "subscriptions.id")+` FROM subscriptions WHERE owner_id=$1 AND id=$2 FOR UPDATE`, owner, id).Scan(&version, &deleted, &sourceUnavailable); e != nil {
 		return false, subscriptionError(e)
 	}
 	s, e := scanScheduledChange(tx.QueryRow(ctx, `SELECT `+scheduledChangeColumns+` FROM subscription_scheduled_changes WHERE owner_id=$1 AND subscription_id=$2 AND id=$3 FOR UPDATE`, owner, id, schedule))
@@ -299,6 +300,8 @@ func (r *SubscriptionRepository) applyScheduledChange(ctx context.Context, owner
 		reason = "subscription_changed"
 	} else if s.Preview.AlgorithmVersion != subscriptions.ChangeAlgorithmVersion {
 		reason = "algorithm_changed"
+	} else if sourceUnavailable {
+		reason = "source_changed"
 	}
 	if reason == "" {
 		var conflict bool

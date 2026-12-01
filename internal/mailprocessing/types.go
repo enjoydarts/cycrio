@@ -197,18 +197,19 @@ type OversizedExtractionRepository interface {
 	BeginOversizedExtraction(context.Context, Lease, int) (airuntime.Call, error)
 }
 type Work struct {
-	ReaderFolders []string                       `json:"-"`
-	Automatic     bool                           `json:"-"`
-	FullEmail     bool                           `json:"-"`
-	Run           Run                            `json:"-"`
-	AttemptID     string                         `json:"-"`
-	OwnerID       string                         `json:"-"`
-	Profile       airuntime.Profile              `json:"-"`
-	Credential    mailaccounts.CredentialVersion `json:"-"`
-	FolderID      string                         `json:"-"`
-	MessageID     string                         `json:"-"`
-	Envelope      secretstore.Envelope           `json:"-"`
-	FolderName    string                         `json:"-"`
+	GmailAIAllowed bool                           `json:"-"`
+	ReaderFolders  []string                       `json:"-"`
+	Automatic      bool                           `json:"-"`
+	FullEmail      bool                           `json:"-"`
+	Run            Run                            `json:"-"`
+	AttemptID      string                         `json:"-"`
+	OwnerID        string                         `json:"-"`
+	Profile        airuntime.Profile              `json:"-"`
+	Credential     mailaccounts.CredentialVersion `json:"-"`
+	FolderID       string                         `json:"-"`
+	MessageID      string                         `json:"-"`
+	Envelope       secretstore.Envelope           `json:"-"`
+	FolderName     string                         `json:"-"`
 }
 type Completion struct {
 	ReceivedAt     *time.Time

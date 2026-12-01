@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/enjoydarts/cycrio/internal/credentials"
 	"github.com/enjoydarts/cycrio/internal/diagnostics"
 	"github.com/enjoydarts/cycrio/internal/mailaccounts"
 	"github.com/enjoydarts/cycrio/internal/mailoauth"
@@ -44,11 +45,17 @@ func (r *MailOAuthRepository) WithUserOperation(ctx context.Context, owner strin
 }
 
 func (r *MailOAuthRepository) ActiveClient(ctx context.Context, provider string) (string, error) {
-	if provider != "gmail" && provider != "outlook" {
+	var credentialProvider string
+	switch provider {
+	case "gmail":
+		credentialProvider = mailoauth.GmailMCPCredentialProvider
+	case "outlook":
+		credentialProvider = "outlook_oauth"
+	default:
 		return "", mailaccounts.ErrInvalid
 	}
 	var id string
-	e := r.pool.QueryRow(ctx, `SELECT v.id FROM provider_credentials p JOIN credential_versions v ON p.provider=v.provider AND p.version=v.version WHERE p.provider=$1 AND p.state='configured' AND v.state='active'`, provider+"_oauth").Scan(&id)
+	e := r.pool.QueryRow(ctx, `SELECT v.id FROM provider_credentials p JOIN credential_versions v ON p.provider=v.provider AND p.version=v.version WHERE p.provider=$1 AND p.state='configured' AND v.state='active'`, credentialProvider).Scan(&id)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return "", mailaccounts.ErrNotFound
 	}
@@ -57,6 +64,74 @@ func (r *MailOAuthRepository) ActiveClient(ctx context.Context, provider string)
 	}
 	return id, nil
 }
+
+func (r *MailOAuthRepository) guardGmailClient(ctx context.Context, tx pgx.Tx, p mailoauth.Pending) error {
+	if !mailoauth.ValidGmailMCPProject(p.GmailMCPProject) {
+		return mailaccounts.ErrConflict
+	}
+	configured, e := lockGmailMCPProvider(ctx, tx)
+	if e != nil {
+		return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
+	}
+	if !configured {
+		return mailaccounts.ErrConflict
+	}
+	var v credentials.CredentialVersion
+	e = tx.QueryRow(ctx, `SELECT v.id,v.provider,v.version,v.key_id,v.ciphertext FROM provider_credentials p JOIN credential_versions v ON p.provider=v.provider AND p.version=v.version WHERE p.provider=$1 AND v.id=$2 AND p.state='configured' AND v.state='active' FOR SHARE OF v`, mailoauth.GmailMCPCredentialProvider, p.ClientID).Scan(&v.ID, &v.Provider, &v.Version, &v.Envelope.KeyID, &v.Envelope.Ciphertext)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return mailaccounts.ErrConflict
+	}
+	if e != nil {
+		return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
+	}
+	raw, e := credentials.OpenVersion(r.keys, v)
+	defer clear(raw)
+	if e != nil {
+		return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
+	}
+	var c mailoauth.Config
+	if json.Unmarshal(raw, &c) != nil || !mailoauth.ValidateConfig("gmail", c) {
+		return mailaccounts.ErrUnavailable
+	}
+	if p.GmailMCPProject != c.ProjectID {
+		return mailaccounts.ErrConflict
+	}
+	return nil
+}
+
+// An account row's earlier credential remains accessible after a disconnect.
+// An unbound legacy credential cannot establish a matching Google identity.
+func (r *MailOAuthRepository) guardGmailReconnect(ctx context.Context, tx pgx.Tx, p mailoauth.Pending, subject string) error {
+	var previous mailaccounts.CredentialVersion
+	var accountVersion int64
+	previous.OwnerID, previous.AccountID, previous.Provider = p.OwnerID, p.AccountID, "gmail"
+	e := tx.QueryRow(ctx, `SELECT a.version,c.id,c.version,c.key_id,c.ciphertext FROM mail_accounts a JOIN mail_account_credentials c ON c.account_id=a.id AND c.owner_id=a.owner_id AND c.version=a.credential_version WHERE a.id=$1 AND a.owner_id=$2 AND a.provider='gmail' AND a.removed_at IS NULL FOR SHARE OF c`, p.AccountID, p.OwnerID).Scan(&accountVersion, &previous.ID, &previous.Version, &previous.Envelope.KeyID, &previous.Envelope.Ciphertext)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return mailaccounts.ErrNotFound
+	}
+	if e != nil {
+		return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
+	}
+	if accountVersion != p.ExpectedVersion {
+		return mailaccounts.ErrConflict
+	}
+	raw, e := r.keys.Open(previous.Envelope, mailaccounts.CredentialAAD(previous))
+	defer clear(raw)
+	if e != nil {
+		return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
+	}
+	var old mailaccounts.ConnectionSecret
+	if json.Unmarshal(raw, &old) != nil {
+		return mailaccounts.ErrUnavailable
+	}
+	defer clear(old.Password)
+	defer clear(old.AccessToken)
+	if old.Provider != "gmail" || !mailoauth.ValidGmailMCPProject(old.GmailMCPProject) || !mailoauth.ValidGmailSubject(old.GmailSubject) || subject != "" && old.GmailSubject != subject {
+		return mailaccounts.ErrConflict
+	}
+	return nil
+}
+
 func pendingAAD(hash, owner, provider string) []byte {
 	b, _ := json.Marshal([]string{"mail-oauth-pending/v1", hash, owner, provider})
 	return b
@@ -82,6 +157,16 @@ func (r *MailOAuthRepository) SavePending(ctx context.Context, hash, browser str
 	}
 	if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 		return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
+	}
+	if p.Provider == "gmail" {
+		if e = r.guardGmailClient(ctx, tx, p); e != nil {
+			return e
+		}
+		if p.ExpectedVersion > 0 {
+			if e = r.guardGmailReconnect(ctx, tx, p, ""); e != nil {
+				return e
+			}
+		}
 	}
 	var count int
 	if e = tx.QueryRow(ctx, `SELECT count(*) FROM mail_oauth_pending WHERE owner_id=$1 AND expires_at>clock_timestamp()`, p.OwnerID).Scan(&count); e != nil {
@@ -160,6 +245,14 @@ func (r *MailOAuthRepository) ConsumePending(ctx context.Context, provider, hash
 func (r *MailOAuthRepository) SaveConnection(ctx context.Context, p mailoauth.Pending, token mailoauth.Token) error {
 	v := mailaccounts.CredentialVersion{ID: uuid.NewString(), OwnerID: p.OwnerID, AccountID: p.AccountID, Version: p.ExpectedVersion + 1, Provider: p.Provider}
 	secret := mailaccounts.ConnectionSecret{Provider: p.Provider, Login: []byte(p.Provider), Password: []byte(token.RefreshToken), AccessToken: []byte(token.AccessToken), ExpiresAt: token.Expiry, OAuthClientID: p.ClientID}
+	defer clear(secret.Password)
+	defer clear(secret.AccessToken)
+	if p.Provider == "gmail" {
+		if !mailoauth.ValidGmailSubject(token.GmailSubject) {
+			return mailaccounts.ErrConflict
+		}
+		secret.GmailMCPProject, secret.GmailSubject = p.GmailMCPProject, token.GmailSubject
+	}
 	raw, e := json.Marshal(secret)
 	if e != nil {
 		return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
@@ -170,6 +263,21 @@ func (r *MailOAuthRepository) SaveConnection(ctx context.Context, p mailoauth.Pe
 		return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
 	}
 	_, e = NewMailAccountRepository(r.pool).save(ctx, p.OwnerID, p.AccountID, p.ExpectedVersion, p.Label, v, func(ctx context.Context, tx pgx.Tx) error {
+		if p.Provider == "gmail" {
+			if e := r.guardGmailClient(ctx, tx, p); e != nil {
+				return e
+			}
+			if p.ExpectedVersion > 0 {
+				if e := r.guardGmailReconnect(ctx, tx, p, token.GmailSubject); e != nil {
+					return e
+				}
+			}
+			if _, e := tx.Exec(ctx, `INSERT INTO gmail_mcp_account_bindings(owner_id,account_id,account_credential_version,oauth_client_id) VALUES($1,$2,$3,$4)
+ ON CONFLICT(owner_id,account_id) DO UPDATE SET account_credential_version=excluded.account_credential_version,oauth_client_id=excluded.oauth_client_id`, v.OwnerID, v.AccountID, v.Version, p.ClientID); e != nil {
+				return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
+			}
+			return nil
+		}
 		var valid bool
 		if e := tx.QueryRow(ctx, `SELECT v.state IN ('active','superseded') AND p.state='configured' FROM credential_versions v JOIN provider_credentials p USING(provider) WHERE v.id=$1 AND v.provider=$2 FOR SHARE OF p,v`, p.ClientID, p.Provider+"_oauth").Scan(&valid); e != nil || !valid {
 			return diagnostics.Wrap(mailaccounts.ErrUnavailable, e)
@@ -230,7 +338,7 @@ func (r *MailOAuthRepository) WithConnection(ctx context.Context, v mailaccounts
 	if e != nil {
 		return mailaccounts.ConnectionSecret{}, e
 	}
-	if next.Provider != secret.Provider || string(next.Login) != string(secret.Login) || next.Host != secret.Host || next.Port != secret.Port || next.OAuthClientID != secret.OAuthClientID {
+	if next.Provider != secret.Provider || string(next.Login) != string(secret.Login) || next.Host != secret.Host || next.Port != secret.Port || next.OAuthClientID != secret.OAuthClientID || next.GmailMCPProject != secret.GmailMCPProject || next.GmailSubject != secret.GmailSubject {
 		return mailaccounts.ConnectionSecret{}, mailaccounts.ErrUnavailable
 	}
 	updated, e := json.Marshal(next)

@@ -46,6 +46,9 @@ func (r *AIRuntimeRepository) RequestTest(ctx context.Context, actor string, in 
 	if err != nil {
 		return airuntime.TestRun{}, err
 	}
+	if p.Primary.Provider == "typesafe" && !in.ConfirmTypeSafeTestCost {
+		return airuntime.TestRun{}, airuntime.ErrInvalid
+	}
 	if err := runtimeProfileReady(ctx, tx, p, true, true); err != nil {
 		return airuntime.TestRun{}, err
 	}
@@ -308,7 +311,7 @@ func runtimeOutcome(s string) bool {
 	case "success", "invalid_request", "transport_error", "request_cancelled", "response_read", "response_too_large", "invalid_json", "provider_http", "provider_error", "model_mismatch", "invalid_output", "refusal", "incomplete", "generation_mismatch", "provider_unavailable", "timeout", "configuration_unavailable", "execution_unavailable", "input_too_large", "credentials_unavailable", "recording_failed", "lease_expired":
 		return true
 	}
-	return false
+	return airuntime.TypeSafeOutcome(s)
 }
 func (r *AIRuntimeRepository) FinishTest(ctx context.Context, l airuntime.Lease, in airuntime.TestCompletion) error {
 	if in.State != "succeeded" && in.State != "failed" && in.State != "unknown" {

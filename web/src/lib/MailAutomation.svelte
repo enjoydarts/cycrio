@@ -5,7 +5,7 @@
   import { onMount } from 'svelte';
   import { PUBLIC_API_BASE_URL } from '$app/env/public';
   import { getAppSession } from './app-context.ts';
-  import type { MailAccount } from './mail-api.ts';
+  import { gmailConnectionReasons, type MailAccount } from './mail-api.ts';
   import { mailFolderLabel } from './mail-controller.ts';
   import {
     createMailAutomationAPI,
@@ -15,14 +15,19 @@
     createMailAutomationController,
     emptyAutomationView,
   } from './mail-automation-controller.ts';
-  import { processingDate, processingErrors } from './mail-processing-text.ts';
+  import {
+    processingBlocked,
+    processingDate,
+    processingErrors,
+  } from './mail-processing-text.ts';
   import {
     automationProgressStatus,
     automationProgressDescription,
     automationAIWaiting,
     automationAISetupPath,
+    automationTypeSafeHold,
   } from './mail-automation-progress.ts';
-  import { automationSetupLink } from './setup-readiness.ts';
+  import { automationSetupLink, processingAction } from './setup-readiness.ts';
   import MailProcessingModels from './MailProcessingModels.svelte';
   let {
     account,
@@ -48,6 +53,7 @@
     reviewing = $state(false);
   const s = $derived(view.snapshot),
     aiWaiting = $derived(s ? automationAIWaiting(s) : false),
+    typeSafeHold = $derived(s && aiWaiting ? automationTypeSafeHold(s) : null),
     draft = $derived(view.draft),
     frozen = $derived(view.busy || !!view.pending),
     needsReview = $derived(
@@ -57,9 +63,13 @@
     );
   const reasons = $derived(s?.preparation_blocked_reasons ?? []);
   const blockedLabels: Record<string, string> = {
+    ...gmailConnectionReasons,
     budget_exceeded: 'AI の月額上限に達しました。管理者に確認してください',
     budget_unknown: 'AI の原価を確認できません。管理者に確認してください',
     budget_pending: '実行中の AI 呼び出しの原価確定を待っています',
+    typesafe_rate_limited: processingBlocked.typesafe_rate_limited,
+    typesafe_insufficient_balance:
+      processingBlocked.typesafe_insufficient_balance,
     account_not_ready: 'メールの接続確認が必要です',
     folders_required: '対象フォルダーを選択してください',
     credentials_required: 'メール認証情報を更新してください',
@@ -67,6 +77,8 @@
     policy_disabled: '本文送信の許可が必要です',
     full_email_not_allowed: '本文全体を送信する許可が必要です',
     policy_reconfirmation_required: '最新の送信条件を確認する必要があります',
+    gmail_ai_eligibility_required:
+      '管理者による Gmail の送信先の適格性確認が必要です',
     configuration_unavailable: 'AI の設定を確認できません',
     account_changed: 'メール接続条件が変わりました',
     configuration_changed: 'AI の送信条件が変わりました',
@@ -83,6 +95,7 @@
           'account_not_ready',
           'folders_required',
           'credentials_required',
+          'reauthorization_required',
         ].includes(r),
       )
     )
@@ -104,11 +117,19 @@
               href: null,
               label: '管理者による AI 月額上限の確認をお待ちください',
             };
+      if (reasons.includes('typesafe_insufficient_balance'))
+        return processingAction(
+          'typesafe_insufficient_balance',
+          session.user?.role === 'platform_admin',
+        );
+      if (reasons.every((reason) => reason === 'typesafe_rate_limited'))
+        return processingAction('typesafe_rate_limited', false);
       const permission = reasons.some((r) =>
         [
           'policy_disabled',
           'full_email_not_allowed',
           'policy_reconfirmation_required',
+          'gmail_ai_eligibility_required',
         ].includes(r),
       );
       return session.user?.role === 'platform_admin'
@@ -215,14 +236,17 @@
       <p class="status" role="status">
         {automationProgressStatus(s)}
       </p>
-      {#if aiWaiting && session.user?.role === 'platform_admin'}
+      {#if aiWaiting && typeSafeHold !== 'typesafe_rate_limited' && session.user?.role === 'platform_admin'}
         <ActionLink
           wrap
           href={automationSetupLink(
             automationAISetupPath([s.reason, ...s.blocked_reasons, ...reasons]),
             returnTo,
             account.id,
-          )}>管理者のAI設定を確認する</ActionLink
+          )}
+          >{typeSafeHold === 'typesafe_insufficient_balance'
+            ? 'TypeSafe の残高と接続テストを確認する'
+            : '管理者のAI設定を確認する'}</ActionLink
         >
       {/if}
       {#if s.state === 'enabled' && s.retry_at}<p>

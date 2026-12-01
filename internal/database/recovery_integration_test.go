@@ -287,8 +287,8 @@ func verifyRecoveryKeys(t *testing.T, ctx context.Context, pool *pgxpool.Pool, d
 
 func seedRecoveryOAuth(t *testing.T, ctx context.Context, pool *pgxpool.Pool, keys *secretstore.Keyring, admin, owner string) (string, string) {
 	t.Helper()
-	config, _ := json.Marshal(mailoauth.Config{ClientID: "synthetic-client", ClientSecret: "synthetic-client-secret", RedirectURI: "http://localhost:8090/v1/mail/oauth/callback/gmail"})
-	if _, err := credentials.NewService(NewCredentialRepository(pool), keys).Put(ctx, admin, "gmail_oauth", 0, string(config)); err != nil {
+	config, _ := json.Marshal(mailoauth.Config{ClientID: "synthetic-client", ClientSecret: "synthetic-client-secret", RedirectURI: "http://localhost:8090/v1/mail/oauth/callback/gmail", ProjectID: "synthetic-gmail", Standard: true})
+	if _, err := credentials.NewService(NewCredentialRepository(pool), keys).Put(ctx, admin, mailoauth.GmailMCPCredentialProvider, 0, string(config)); err != nil {
 		t.Fatal(err)
 	}
 	repo := NewMailOAuthRepository(pool, keys)
@@ -297,7 +297,7 @@ func seedRecoveryOAuth(t *testing.T, ctx context.Context, pool *pgxpool.Pool, ke
 		t.Fatal(err)
 	}
 	account, folder := uuid.NewString(), uuid.NewString()
-	if err := repo.SaveConnection(ctx, mailoauth.Pending{OwnerID: owner, AccountID: account, Provider: "gmail", Label: "Synthetic Gmail", ClientID: client}, mailoauth.Token{AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh", Expiry: time.Now().UTC().Add(time.Hour)}); err != nil {
+	if err := repo.SaveConnection(ctx, mailoauth.Pending{OwnerID: owner, AccountID: account, Provider: "gmail", Label: "Synthetic Gmail", ClientID: client, GmailMCPProject: "synthetic-gmail"}, mailoauth.Token{AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh", Expiry: time.Now().UTC().Add(time.Hour), GmailSubject: "synthetic-subject"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO mail_account_folders(id,account_id,name,delimiter,selectable,available,selected,display_name) VALUES($1,$2,'INBOX','',true,true,true,'Synthetic Inbox')`, folder, account); err != nil {
@@ -319,7 +319,7 @@ func verifyRecoveryOAuth(t *testing.T, ctx context.Context, pool *pgxpool.Pool, 
 		t.Fatal(err)
 	}
 	secret, err := NewMailOAuthRepository(pool, keys).WithConnection(ctx, v, func(s mailaccounts.ConnectionSecret) (mailaccounts.ConnectionSecret, error) { return s, nil })
-	if err != nil || secret.Provider != "gmail" || string(secret.AccessToken) != "synthetic-access" || string(secret.Password) != "synthetic-refresh" {
+	if err != nil || secret.Provider != "gmail" || secret.GmailMCPProject != "synthetic-gmail" || secret.GmailSubject != "synthetic-subject" || string(secret.AccessToken) != "synthetic-access" || string(secret.Password) != "synthetic-refresh" {
 		t.Fatal("restored OAuth token cannot decrypt")
 	}
 	var env secretstore.Envelope

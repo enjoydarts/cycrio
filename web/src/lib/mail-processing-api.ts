@@ -7,11 +7,49 @@ import {
   safeSource,
 } from './ai-routes-api.ts';
 import {
-  modelProviders,
+  primaryModelProviders,
+  secondaryModelProviders,
   parsePrice,
   type ModelProvider,
   type Price,
 } from './catalog-api.ts';
+import { typesafeOutcomes } from './airuntime-api.ts';
+import { gmailConnectionReasons } from './mail-api.ts';
+
+export type GmailEligibility = {
+  profile_id: string;
+  policy_version: number;
+  version: number;
+  route_compatible: boolean;
+  enabled: boolean;
+  eligible: boolean;
+  organization_id: string;
+  primary_evidence: string;
+  secondary_evidence: string;
+  terms_version: string;
+  confirmed_at: string | null;
+  expires_at: string | null;
+};
+export type GmailEligibilityInput = {
+  profile_id: string;
+  policy_version: number;
+  expected_version: number;
+} & (
+  | { enabled: false }
+  | {
+      enabled: true;
+      organization_id: string;
+      primary_evidence: string;
+      secondary_evidence: string;
+      primary_confirmed: boolean;
+      secondary_confirmed: boolean;
+      expires_at: string;
+    }
+);
+const gmailEligibilityPath = '/v1/admin/mail-processing/gmail-eligibility';
+const evidenceID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const organizationID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const gmailEligibilityRequired = 'gmail_ai_eligibility_required';
 
 export type PublicProcessingModel = {
   retention_source_url?: string;
@@ -34,9 +72,12 @@ export const blockedReasons = [
   'budget_exceeded',
   'budget_unknown',
   'budget_pending',
+  'typesafe_rate_limited',
+  'typesafe_insufficient_balance',
   '',
   'account_not_ready',
   'credentials_required',
+  'reauthorization_required',
   'folders_required',
   'runtime_inactive',
   'policy_disabled',
@@ -44,6 +85,7 @@ export const blockedReasons = [
   'policy_reconfirmation_required',
   'processing_active',
   'configuration_unavailable',
+  gmailEligibilityRequired,
 ] as const;
 export type ProcessingPreview = {
   full_email_allowed?: boolean;
@@ -127,6 +169,11 @@ export const processingErrorCodes = [
   'incomplete',
   'generation_mismatch',
   'provider_unavailable',
+  ...typesafeOutcomes,
+  ...(Object.keys(
+    gmailConnectionReasons,
+  ) as (keyof typeof gmailConnectionReasons)[]),
+  gmailEligibilityRequired,
 ] as const;
 export type ProcessingEvent = {
   service: string | null;
@@ -304,9 +351,7 @@ function model(v: unknown, primary: boolean): PublicProcessingModel {
   const m = record(v),
     provider = choice(
       m.provider,
-      primary
-        ? (['liquid'] as const)
-        : modelProviders.filter((p) => p !== 'liquid'),
+      primary ? primaryModelProviders : secondaryModelProviders,
     );
   const routing = str(m.routing_provider);
   if (
@@ -626,6 +671,70 @@ function processingBody(input: ProcessingInput): ProcessingInput {
     confirmed: input.confirmed === true ? true : invalid(),
   };
 }
+function parseGmailEligibility(value: unknown): GmailEligibility {
+  const v = record(value);
+  const state: GmailEligibility = {
+    profile_id: v.profile_id === '' ? '' : uuid(v.profile_id),
+    policy_version: integer(v.policy_version),
+    version: integer(v.version),
+    route_compatible: bool(v.route_compatible),
+    enabled: bool(v.enabled),
+    eligible: bool(v.eligible),
+    organization_id: text(v.organization_id, 128, true),
+    primary_evidence: text(v.primary_evidence, 128, true),
+    secondary_evidence: text(v.secondary_evidence, 128, true),
+    terms_version: text(v.terms_version, 100, true),
+    confirmed_at: nullable(v.confirmed_at, timestamp),
+    expires_at: nullable(v.expires_at, timestamp),
+  };
+  if (
+    (state.route_compatible && !state.profile_id) ||
+    (state.eligible && !state.enabled) ||
+    (state.enabled &&
+      (!state.route_compatible ||
+        !state.version ||
+        !state.terms_version ||
+        !state.confirmed_at ||
+        !state.expires_at ||
+        !organizationID.test(state.organization_id) ||
+        !evidenceID.test(state.primary_evidence) ||
+        !evidenceID.test(state.secondary_evidence)))
+  )
+    return invalid();
+  return state;
+}
+
+function gmailEligibilityBody(
+  value: GmailEligibilityInput,
+): GmailEligibilityInput {
+  const basis = {
+    profile_id: uuid(value.profile_id),
+    policy_version: integer(value.policy_version),
+    expected_version: integer(value.expected_version),
+  };
+  if (value.enabled === false) return { ...basis, enabled: false };
+  if (
+    value.enabled !== true ||
+    !basis.policy_version ||
+    value.primary_confirmed !== true ||
+    value.secondary_confirmed !== true ||
+    !organizationID.test(value.organization_id) ||
+    !evidenceID.test(value.primary_evidence) ||
+    !evidenceID.test(value.secondary_evidence) ||
+    Date.parse(timestamp(value.expires_at)) <= Date.now()
+  )
+    return invalid();
+  return {
+    ...basis,
+    enabled: true,
+    organization_id: value.organization_id,
+    primary_evidence: value.primary_evidence,
+    secondary_evidence: value.secondary_evidence,
+    primary_confirmed: true,
+    secondary_confirmed: true,
+    expires_at: value.expires_at,
+  };
+}
 export function createMailProcessingAPI(
   base: string,
   fetcher: typeof fetch = fetch,
@@ -889,6 +998,21 @@ export function createMailProcessingAPI(
     async policy(token: TokenProvider, signal?: AbortSignal) {
       return parsePolicyState(
         await request('/v1/admin/mail-processing/policy', token, signal),
+      );
+    },
+    async gmailEligibility(token: TokenProvider, signal?: AbortSignal) {
+      return parseGmailEligibility(
+        await request(gmailEligibilityPath, token, signal),
+      );
+    },
+    async saveGmailEligibility(
+      value: GmailEligibilityInput,
+      token: TokenProvider,
+      signal?: AbortSignal,
+    ) {
+      const body = input(() => gmailEligibilityBody(value));
+      return parseGmailEligibility(
+        await request(gmailEligibilityPath, token, signal, 'PUT', body),
       );
     },
     async savePolicy(

@@ -65,6 +65,10 @@ func (s *Service) executeWork(ctx context.Context, l Lease, w Work) (err error) 
 			err = diagnostics.Wrap(ErrUnavailable, e)
 		}
 	}()
+	if !workSourcePermitted(w) {
+		completion.ErrorCode = GmailEligibilityRequired
+		return nil
+	}
 	if s.keys == nil {
 		completion.ErrorCode = "credentials_unavailable"
 		return nil
@@ -306,7 +310,7 @@ func SourceErrorCode(err error) string {
 		code = p.Code
 	}
 	switch code {
-	case "source_missing", "input_too_large", "unsupported_content", "authentication_failed", "credentials_unavailable", "uid_validity_changed", "tls_failed", "connection_failed", "timeout", "invalid_response", "cancelled":
+	case "source_missing", "input_too_large", "unsupported_content", "authentication_failed", "credentials_unavailable", "uid_validity_changed", "tls_failed", "connection_failed", "timeout", "invalid_response", "cancelled", "reauthorization_required", "gmail_mcp_quota_exceeded", "gmail_mcp_resync_required", "gmail_mcp_content_omitted":
 		return code
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -318,7 +322,7 @@ func SourceErrorCode(err error) string {
 	return "connection_failed"
 }
 func ambiguous(outcome string) bool {
-	return outcome == "timeout" || outcome == "transport_error" || outcome == "request_cancelled" || outcome == "response_read" || outcome == "execution_panic"
+	return outcome == "timeout" || outcome == "transport_error" || outcome == "request_cancelled" || outcome == "response_read" || outcome == "execution_panic" || airuntime.TypeSafeOutcomeUnknown(outcome)
 }
 func classify(err error) (string, int) {
 	if err == nil {
@@ -332,6 +336,9 @@ func classify(err error) (string, int) {
 	}
 	var e *ai.Error
 	if errors.As(err, &e) {
+		if airuntime.TypeSafeOutcome(e.Code) {
+			return e.Code, e.HTTPStatus
+		}
 		switch e.Code {
 		case "invalid_request", "transport_error", "request_cancelled", "response_read", "response_too_large", "invalid_json", "provider_http", "provider_error", "model_mismatch", "invalid_output", "refusal", "incomplete", "generation_mismatch":
 			return e.Code, e.HTTPStatus
@@ -423,7 +430,7 @@ func (s *Service) callWithBegin(ctx context.Context, w Work, stage string, model
 	}
 	save, stopSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stopSave()
-	_, e = s.repo.FinishCall(save, call.ID, airuntime.CallUpdate{Outcome: outcome, HTTPStatus: status, GenerationID: response.GenerationID, ActualModelID: response.ActualModelID, ActualProvider: response.ActualProvider, Usage: response.Usage, Cost: response.Cost})
+	_, e = s.repo.FinishCall(save, call.ID, airuntime.CallUpdate{RetryAfter: airuntime.TypeSafeRetryAfter(e), Outcome: outcome, HTTPStatus: status, GenerationID: response.GenerationID, ActualModelID: response.ActualModelID, ActualProvider: response.ActualProvider, Usage: response.Usage, Cost: response.Cost})
 	if e != nil {
 		diagnostics.RecordUnexpected(ctx, e)
 		return response, "recording_failed", e

@@ -94,8 +94,8 @@ const reanalysisPriorDecision = `EXISTS(SELECT 1 FROM mail_processing_runs run W
 
 func processingPreview(ctx context.Context, tx pgx.Tx, owner, account string, lock bool) (mailprocessing.Preview, error) {
 	out := mailprocessing.Preview{AccountID: account}
-	var state string
-	if e := tx.QueryRow(ctx, `SELECT version,state FROM mail_accounts WHERE id=$1 AND owner_id=$2`, account, owner).Scan(&out.ExpectedVersion, &state); e != nil {
+	var state, provider, host string
+	if e := tx.QueryRow(ctx, `SELECT version,state,provider,host FROM mail_accounts WHERE id=$1 AND owner_id=$2`, account, owner).Scan(&out.ExpectedVersion, &state, &provider, &host); e != nil {
 		return out, processingError(e)
 	}
 	settings, p, e := processingState(ctx, tx, lock)
@@ -143,6 +143,18 @@ func processingPreview(ctx context.Context, tx pgx.Tx, owner, account string, lo
 		if e = runtimeProfileReady(ctx, tx, p, true, lock); e != nil {
 			out.BlockedReason = "configuration_unavailable"
 		} else {
+			reason, err := processingSourceBlockedReason(ctx, tx, owner, account, provider, host, p, *settings.Policy, lock)
+			if err != nil {
+				return out, err
+			}
+			if reason != "" {
+				out.BlockedReason = reason
+				return out, nil
+			}
+			if hold, err := typeSafeHold(ctx, tx, p); err != nil || hold != "" {
+				out.BlockedReason = hold
+				return out, err
+			}
 			budget, err := readAIBudget(ctx, tx, owner, time.Now())
 			if err != nil {
 				return out, processingError(err)

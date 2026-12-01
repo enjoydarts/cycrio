@@ -16,6 +16,7 @@ import type {
   RuntimeState,
   ConfigValues,
   RuntimeErrorCode,
+  TestRequest,
 } from './airuntime-api.ts';
 import type { AIRoutesAPI, AIRoute, RoutesResult } from './ai-routes-api.ts';
 import type {
@@ -27,6 +28,7 @@ import {
   createRevisionDraft,
   type RevisionDraft,
   isPrimaryModel,
+  isSecondaryModel,
 } from './model-catalog.ts';
 import { pendingTest } from './ai-runtime-controller.ts';
 import { defaultMaxOutputTokens } from './ai-defaults.ts';
@@ -163,15 +165,14 @@ export function canSaveSetup(
     !primary.available ||
     !secondary ||
     (provider !== undefined && secondary.provider !== provider) ||
-    secondary.provider === 'liquid' ||
-    !secondary.enabled ||
-    !secondary.available ||
+    !isSecondaryModel(secondary) ||
     !bounded(value.max_input_bytes, 1024, 65536) ||
     !bounded(value.max_output_tokens, 64, 16384) ||
     !bounded(value.timeout_seconds, 1, 120) ||
     view.credentials.some(
       (k) =>
-        (k.provider === 'liquid' || k.provider === secondary.provider) &&
+        (k.provider === primary.provider ||
+          k.provider === secondary.provider) &&
         k.state !== 'configured',
     )
   )
@@ -203,11 +204,7 @@ export function createAISetupController(
     autoRefreshed = false;
   let abort = new AbortController();
   let routePending: { promise: Promise<void> } | null = null;
-  let pendingRequest: {
-    expected_version: number;
-    profile_id: string;
-    request_id: string;
-  } | null = null;
+  let pendingRequest: TestRequest | null = null;
   const emit = (patch: Partial<AISetupView>) => {
     view = { ...view, ...patch };
     changed(view);
@@ -550,7 +547,7 @@ export function createAISetupController(
         !model?.enabled ||
         !model.available ||
         (stage === 'primary' && !isPrimaryModel(model)) ||
-        (stage === 'secondary' && model.provider === 'liquid')
+        (stage === 'secondary' && !isSecondaryModel(model))
       )
         return;
       const r =
@@ -713,7 +710,7 @@ export function createAISetupController(
       });
       return saved;
     },
-    async requestTest(confirmed: boolean) {
+    async requestTest(confirmed: boolean, confirmTypeSafeCost = false) {
       if (!pendingRequest && draftNeedsSave(view)) return;
       if (
         !confirmed ||
@@ -727,10 +724,13 @@ export function createAISetupController(
         view.runtime.draft.catalog_settings_id !== view.settings?.id
       )
         return;
+      const isTypeSafe = view.runtime.draft.primary.provider === 'typesafe';
+      if (isTypeSafe && !pendingRequest && !confirmTypeSafeCost) return;
       pendingRequest ??= {
         expected_version: view.runtime.version,
         profile_id: view.runtime.draft.id,
         request_id: randomUUID(),
+        ...(isTypeSafe ? { confirm_typesafe_test_cost: true } : {}),
       };
       await mutation(async (signal, seq) => {
         try {

@@ -1,10 +1,14 @@
 import { ApiError, type TokenProvider } from './api.ts';
 
-export const modelProviders = [
-  'liquid',
+export const primaryModelProviders = ['liquid', 'typesafe'] as const;
+export const secondaryModelProviders = [
   'openrouter',
   'openai',
   'anthropic',
+] as const;
+export const modelProviders = [
+  ...primaryModelProviders,
+  ...secondaryModelProviders,
 ] as const;
 export type ModelProvider = (typeof modelProviders)[number];
 export type Price = {

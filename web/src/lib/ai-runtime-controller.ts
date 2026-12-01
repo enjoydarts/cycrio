@@ -11,6 +11,7 @@ import type {
   CostReport,
   RuntimeErrorCode,
   RuntimeState,
+  TestRequest,
   TestRun,
   Usage,
   UsageRevision,
@@ -74,6 +75,16 @@ export const reasonText = (value: string | null) =>
     ? (reasonNames[value] ??
       '現在の設定・料金を確認できません。最新状態を確認してください。')
     : '状態を確認してください。';
+export const typeSafeOutcomeNames = {
+  typesafe_auth: 'TypeSafe の API キーを確認してください',
+  typesafe_context_limit: 'TypeSafe の入力上限を超えました',
+  typesafe_insufficient_balance: 'TypeSafe の残高が不足しています',
+  typesafe_invalid_request: 'TypeSafe が要求を受け付けませんでした',
+  typesafe_rate_limited: 'TypeSafe の利用制限に達しました',
+  typesafe_redirect: 'TypeSafe の接続先を確認できませんでした',
+  typesafe_timeout: 'TypeSafe の応答が時間切れになりました',
+  typesafe_unavailable: 'TypeSafe を利用できませんでした',
+} as const;
 export const outcomeNames: Record<string, string> = {
   success: '成功',
   invalid_request: '要求が不正',
@@ -98,6 +109,7 @@ export const outcomeNames: Record<string, string> = {
   credentials_unavailable: 'API キーを利用できません',
   recording_failed: '記録失敗',
   lease_expired: '実行権の期限切れ',
+  ...typeSafeOutcomeNames,
 };
 export const outcomeText = (value: string | null) =>
   value ? (outcomeNames[value] ?? '結果を確認できません') : '未完了';
@@ -189,11 +201,7 @@ export function createRuntimeController(
   let abort: AbortController | undefined;
   let disposed = false;
   let mutating = false;
-  let pendingRequest: {
-    expected_version: number;
-    profile_id: string;
-    request_id: string;
-  } | null = null;
+  let pendingRequest: TestRequest | null = null;
   const publish = (patch: Partial<RuntimeView>) => {
     view = { ...view, ...patch };
     changed(view);
@@ -347,7 +355,11 @@ export function createRuntimeController(
         '実行設定を保存しました。接続テストと有効化は別の操作です。',
       );
     },
-    async requestTest(confirmed: boolean, fresh = false) {
+    async requestTest(
+      confirmed: boolean,
+      fresh = false,
+      confirmTypeSafeCost = false,
+    ) {
       if (
         !confirmed ||
         disposed ||
@@ -360,10 +372,13 @@ export function createRuntimeController(
       if (!pendingRequest && !runtimeCurrent(view)) return;
       if (fresh && pendingRequest && !view.requestUncertain)
         pendingRequest = null;
+      const isTypeSafe = view.runtime.draft.primary.provider === 'typesafe';
+      if (isTypeSafe && !pendingRequest && !confirmTypeSafeCost) return;
       pendingRequest ??= {
         expected_version: view.runtime.version,
         profile_id: view.runtime.draft.id,
         request_id: randomUUID(),
+        ...(isTypeSafe ? { confirm_typesafe_test_cost: true } : {}),
       };
       const input = pendingRequest;
       mutating = true;

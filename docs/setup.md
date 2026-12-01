@@ -49,13 +49,14 @@ make grant-admin USER_ID=user_example
 
 ### APIキーとモデル一覧
 
-「APIキー」で、一次判定に使うLiquid AIと、二次処理に使うOpenRouter / OpenAI / Anthropicのキーを登録します。未使用サービスのキーは不要です。秘密値は暗号化してDBへ保存され、平文では再表示できません。AIキーは`.env`へ記載しません。
+「APIキー」で、一次判定に使うTypeSafeまたはLiquid AIと、二次処理に使うOpenRouter / OpenAI / Anthropicのキーを登録します。Gmailは適格性を確認したTypeSafeとOpenRouterを使います。未使用サービスのキーは不要です。秘密値は暗号化してDBへ保存され、平文では再表示できません。AIキーは`.env`へ記載しません。[Gmail MCPとAI送信の設定](gmail-mcp.md)
 
 モデル一覧と価格は管理画面のカタログから扱います。
 
 | プロバイダー                   | 現在の取得・管理方法                                       |
 | ------------------------------ | ---------------------------------------------------------- |
 | OpenRouter                     | 公開Models APIからモデル情報・価格を同期                   |
+| TypeSafe                       | 登録したAPIキーでモデル一覧を同期。一次判定は固定のJev 1.14を使用し、価格は出典付きの価格版として管理 |
 | OpenAI / Anthropic / Liquid AI | 登録したAPIキーでモデル一覧を同期。APIにない価格は別途管理 |
 
 「価格調査」では、調査に使うプロバイダーとモデルを指定し、Web検索テストを確認してから公式情報に基づく価格調査を実行できます。手動の価格設定にも対応しています。モデルや価格の変更は履歴に残り、過去の価格版を上書きしません。
@@ -84,12 +85,12 @@ Gmail / Google Workspace・Outlookを使う場合は、運用者が各サービ�
 
 | 接続                     | OAuthアプリの準備                                                                                       |
 | ------------------------ | ------------------------------------------------------------------------------------------------------- |
-| Gmail / Google Workspace | Google CloudでGmail APIとOAuth同意画面を設定し、Web applicationのOAuthクライアントを作成                |
+| Gmail / Google Workspace | Gmail APIとGmail MCPを有効化し、AIエージェント用のWeb OAuthクライアントを作成。[構成と受入手順](gmail-mcp.md) |
 | Outlook.com / Hotmail    | Microsoft Entraで個人Microsoftアカウント向けのアプリを登録し、WebのリダイレクトURIとClient Secretを設定 |
 
 | 接続    | 使用する権限                                             | ローカルのRedirect URI                                 |
 | ------- | -------------------------------------------------------- | ------------------------------------------------------ |
-| Gmail   | `https://www.googleapis.com/auth/gmail.readonly`         | `http://localhost:8090/v1/mail/oauth/callback/gmail`   |
+| Gmail   | `gmail.readonly` と接続本人を確認する `openid email`      | `http://localhost:8090/v1/mail/oauth/callback/gmail`   |
 | Outlook | Microsoft Graphの委任された`Mail.Read`と`offline_access` | `http://localhost:8090/v1/mail/oauth/callback/outlook` |
 
 Redirect URIは**APIのURL**です。Webの`http://localhost:3100`ではありません。外部サービス側とCycrio側で完全に一致させてください。本番ではAPIのHTTPS公開originへ置き換えます。

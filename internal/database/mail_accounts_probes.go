@@ -243,7 +243,7 @@ func (r *MailAccountRepository) Finish(ctx context.Context, l mailaccounts.Lease
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mail_accounts SET checked_at=now(),last_error=$2,state=CASE WHEN $2='' THEN 'ready' WHEN $2 IN ('authentication_failed','credentials_unavailable') THEN 'needs_reauth' ELSE state END,updated_at=now() WHERE id=$1`, w.account, code); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE mail_accounts SET checked_at=now(),last_error=$2,state=CASE WHEN $2='' THEN 'ready' WHEN $2 IN ('authentication_failed','credentials_unavailable','reauthorization_required') THEN 'needs_reauth' ELSE state END,updated_at=now() WHERE id=$1`, w.account, code); err != nil {
 		return diagnostics.Wrap(mailaccounts.ErrUnavailable, err)
 	}
 	if err := endMailProbe(ctx, tx, l, state, code); err != nil {

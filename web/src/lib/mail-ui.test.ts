@@ -4,6 +4,22 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { compile, parse } from 'svelte/compiler';
 import { render } from 'svelte/server';
+import { gmailConnectionReasons } from './mail-api.ts';
+
+test('Gmail migration help distinguishes legacy connections from MCP reauthorization', async () => {
+  const source = (
+    await readFile(new URL('./MailAccounts.svelte', import.meta.url), 'utf8')
+  ).replace(/\s+/g, ' ');
+  assert.match(source, /旧 Gmail REST/);
+  assert.match(source, /新しい Gmail MCP 接続を追加/);
+  assert.match(source, /別の接続をまたいだ重複判定/);
+  assert.match(source, /切り替え後の期間だけ/);
+  assert.match(source, /すでに Gmail MCP.+同じ Google アカウントで再認証/);
+  assert.match(
+    gmailConnectionReasons.reauthorization_required,
+    /旧 Gmail REST.+新しい Gmail MCP 接続/,
+  );
+});
 test('wizard closing requires explicit dirty discard and blocks busy or uncertain replay', async () => {
   const source = await readFile(
     new URL('./MailAccounts.svelte', import.meta.url),

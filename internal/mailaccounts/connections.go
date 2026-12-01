@@ -11,14 +11,16 @@ import (
 // ConnectionSecret is only marshaled inside the encrypted credential envelope.
 // Login/Password retain their byte encoding for existing Fastmail credentials.
 type ConnectionSecret struct {
-	Login         []byte    `json:"login"`
-	Password      []byte    `json:"password"`
-	Provider      string    `json:"provider,omitempty"`
-	Host          string    `json:"host,omitempty"`
-	Port          int       `json:"port,omitempty"`
-	OAuthClientID string    `json:"oauth_client_id,omitempty"`
-	AccessToken   []byte    `json:"access_token,omitempty"`
-	ExpiresAt     time.Time `json:"expires_at,omitempty"`
+	Login           []byte    `json:"login"`
+	Password        []byte    `json:"password"`
+	Provider        string    `json:"provider,omitempty"`
+	Host            string    `json:"host,omitempty"`
+	Port            int       `json:"port,omitempty"`
+	OAuthClientID   string    `json:"oauth_client_id,omitempty"`
+	GmailMCPProject string    `json:"gmail_mcp_project,omitempty"`
+	GmailSubject    string    `json:"gmail_subject,omitempty"`
+	AccessToken     []byte    `json:"access_token,omitempty"`
+	ExpiresAt       time.Time `json:"expires_at,omitempty"`
 }
 
 type CheckerFactory func(context.Context, CredentialVersion) (Checker, error)

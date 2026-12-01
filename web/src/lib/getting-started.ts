@@ -14,7 +14,11 @@ import {
   automationAIWaiting,
   automationAISetupPath,
   automationAIWaitingDescription,
+  automationProgressDescription,
+  automationProgressStatus,
+  automationTypeSafeHold,
 } from './mail-automation-progress.ts';
+import { processingBlocked } from './mail-processing-text.ts';
 
 export type GettingStartedPage = {
   accounts: MailAccount[];
@@ -115,6 +119,17 @@ export function gettingStartedGuide(
       href: analysis,
     };
   if (automationAIWaiting(automation)) {
+    const hold = automationTypeSafeHold(automation);
+    if (hold) {
+      const action = processingAction(hold, admin);
+      return {
+        stage: 'preparation',
+        title: automationProgressStatus(automation),
+        description: automationProgressDescription(automation),
+        label: action?.label ?? '',
+        href: action?.href ?? null,
+      };
+    }
     const budgetWaiting =
       automationAISetupPath([
         automation.reason,
@@ -170,11 +185,14 @@ export function gettingStartedGuide(
         ? '本文の送信許可が必要です'
         : readiness.title,
       description:
-        action?.href === '/settings/mail'
-          ? 'メールの接続と対象フォルダーの条件を確認してください。最新状態を読み直してから取り込みへ進めます。'
-          : admin
-            ? 'AIの準備と本文の送信条件を確認してください。設定を整えた後、取り込みを開始できます。'
-            : '管理者によるAIの準備・送信条件の確認が必要です。準備が整ってから状態を更新してください。',
+        reason === 'typesafe_rate_limited' ||
+        reason === 'typesafe_insufficient_balance'
+          ? processingBlocked[reason]
+          : action?.href === '/settings/mail'
+            ? 'メールの接続と対象フォルダーの条件を確認してください。最新状態を読み直してから取り込みへ進めます。'
+            : admin
+              ? 'AIの準備と本文の送信条件を確認してください。設定を整えた後、取り込みを開始できます。'
+              : '管理者によるAIの準備・送信条件の確認が必要です。準備が整ってから状態を更新してください。',
       label: action?.label ?? '設定を確認する',
       href: action ? action.href : '/settings',
     };

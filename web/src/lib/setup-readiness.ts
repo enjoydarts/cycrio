@@ -1,4 +1,5 @@
 import type { ProcessingPreview } from './mail-processing-api.ts';
+import { typeSafeHoldTitles } from './mail-processing-text.ts';
 export function safeAnalysisReturn(value: string | null | undefined): string {
   if (
     !value ||
@@ -76,10 +77,30 @@ export function processingAction(
         label: '実行中の AI 呼び出しの完了をお待ちください',
         href: null,
       };
+    case 'typesafe_rate_limited':
+      return {
+        label: 'TypeSafe の待機期間が終わるまでお待ちください',
+        href: null,
+      };
+    case 'typesafe_insufficient_balance':
+      return {
+        label: admin
+          ? 'TypeSafe の残高と接続テストを確認する'
+          : '管理者による TypeSafe の残高確認をお待ちください',
+        href: admin ? '/settings/ai?stage=test' : null,
+      };
     case 'account_not_ready':
     case 'credentials_required':
     case 'folders_required':
+    case 'reauthorization_required':
       return { label: 'メール連携を確認', href: '/settings/mail' };
+    case 'gmail_ai_eligibility_required':
+      return {
+        label: admin
+          ? 'Gmail の送信先の適格性を確認する'
+          : '管理者による Gmail の適格性確認をお待ちください',
+        href: admin ? '/settings/ai?stage=permission' : null,
+      };
     case 'policy_disabled':
     case 'full_email_not_allowed':
     case 'policy_reconfirmation_required':
@@ -143,6 +164,16 @@ export function setupReadiness(input: {
       ? 'full_email_not_allowed'
       : (input.preview?.blocked_reason ?? 'configuration_unavailable');
   const action = processingAction(effectiveReason, input.admin);
+  if (
+    effectiveReason === 'typesafe_rate_limited' ||
+    effectiveReason === 'typesafe_insufficient_balance'
+  )
+    return {
+      stage: 'ai',
+      title: typeSafeHoldTitles[effectiveReason],
+      label: action?.label ?? '',
+      href: action?.href ?? null,
+    };
   if (effectiveReason.startsWith('budget_'))
     return {
       stage: 'ai',

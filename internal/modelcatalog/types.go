@@ -5,7 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
+)
+
+const (
+	TypeSafeProvider = "typesafe"
+	TypeSafeModelID  = "jev-1.14.0"
 )
 
 var (
@@ -159,5 +165,20 @@ type Repository interface {
 }
 
 func ValidProvider(p string) bool {
-	return p == "liquid" || p == "openrouter" || p == "openai" || p == "anthropic"
+	return p == "liquid" || p == TypeSafeProvider || ValidSecondaryProvider(p)
+}
+
+func ValidPrimaryModel(provider, modelID string) bool {
+	switch provider {
+	case "liquid":
+		return modelID == "d1" || strings.HasPrefix(modelID, "d1-") || strings.HasPrefix(modelID, "d1/") || strings.HasPrefix(modelID, "d1.")
+	case TypeSafeProvider:
+		return modelID == TypeSafeModelID
+	default:
+		return false
+	}
+}
+
+func ValidSecondaryProvider(provider string) bool {
+	return provider == "openrouter" || provider == "openai" || provider == "anthropic"
 }

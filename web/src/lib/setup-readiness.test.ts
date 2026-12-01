@@ -6,6 +6,30 @@ import {
   processingAction,
 } from './setup-readiness.ts';
 import { processingPreview } from './mail-processing-fixtures.ts';
+
+test('analysis readiness sends administrators to the paid test only for a TypeSafe balance hold', () => {
+  const input = { loaded: true, accounts: 1, admin: true };
+  const balance = setupReadiness({
+    ...input,
+    preview: processingPreview({
+      ready: false,
+      blocked_reason: 'typesafe_insufficient_balance',
+    }),
+  });
+  assert.equal(balance.stage, 'ai');
+  assert.match(balance.title, /残高/);
+  assert.equal(balance.href, '/settings/ai?stage=test');
+  const rate = setupReadiness({
+    ...input,
+    preview: processingPreview({
+      ready: false,
+      blocked_reason: 'typesafe_rate_limited',
+    }),
+  });
+  assert.equal(rate.stage, 'ai');
+  assert.match(rate.title, /利用制限/);
+  assert.equal(rate.href, null);
+});
 test('permission is based on current processing preview, not fresh metadata or unknown price', () => {
   assert.equal(
     setupReadiness({

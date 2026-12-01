@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/enjoydarts/cycrio/internal/airoutes"
 	"github.com/enjoydarts/cycrio/internal/mailaccounts"
 	"github.com/enjoydarts/cycrio/internal/mailcontent"
 	"github.com/enjoydarts/cycrio/internal/mailsync"
@@ -15,6 +16,11 @@ func TestAPISourceStrictDecodeAndFactory(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			r, keys, lease := pipelineFixture(t)
 			r.w.Credential.Provider = "gmail"
+			r.w.GmailAIAllowed = true
+			r.w.Profile.Primary.Provider, r.w.Profile.Primary.ModelID = "typesafe", "jev-1.14.0"
+			r.w.Profile.Secondary.Provider = "openrouter"
+			r.w.Profile.OpenRouterProvider = "synthetic-route"
+			r.w.Profile.RouteProof = &airoutes.Proof{SourceURL: airoutes.SourceURL, ZDR: true, Tag: r.w.Profile.OpenRouterProvider, UpstreamModelID: r.w.Profile.Secondary.ModelID}
 			r.w.ReaderFolders = []string{"label-a", "label-b"}
 			var err error
 			r.w.Envelope, err = keys.Seal([]byte(raw), mailsync.MessageAAD(mailsync.Work{OwnerID: r.w.OwnerID, FolderID: r.w.FolderID, Run: mailsync.Run{AccountID: r.w.Run.AccountID}}, r.w.MessageID))

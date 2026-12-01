@@ -67,6 +67,12 @@ function setup(
     policy: async () => {
       throw Error();
     },
+    gmailEligibility: async () => {
+      throw Error();
+    },
+    saveGmailEligibility: async () => {
+      throw Error();
+    },
     savePolicy: async () => {
       throw Error();
     },

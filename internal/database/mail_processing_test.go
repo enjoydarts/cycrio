@@ -34,12 +34,17 @@ func processingSetup(t *testing.T) processingFixture {
 func processingSetupOwned(t *testing.T, adminOwnsMail bool) processingFixture {
 	t.Helper()
 	r, admin, config := runtimeFixture(t)
+	return processingSetupRuntime(t, adminOwnsMail, r, admin, config)
+}
+
+func processingSetupRuntime(t *testing.T, adminOwnsMail bool, r *AIRuntimeRepository, admin string, config airuntime.ConfigInput) processingFixture {
+	t.Helper()
 	ctx := context.Background()
 	s, e := r.SaveProfile(ctx, admin, config)
 	if e != nil {
 		t.Fatal(e)
 	}
-	test, e := r.RequestTest(ctx, admin, airuntime.TestInput{ExpectedVersion: s.Version, ProfileID: s.Draft.ID, RequestID: uuid.NewString()})
+	test, e := r.RequestTest(ctx, admin, airuntime.TestInput{ExpectedVersion: s.Version, ProfileID: s.Draft.ID, RequestID: uuid.NewString(), ConfirmTypeSafeTestCost: s.Draft.Primary.Provider == "typesafe"})
 	if e != nil {
 		t.Fatal(e)
 	}

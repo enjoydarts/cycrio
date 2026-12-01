@@ -5,7 +5,8 @@
   import { onMount } from 'svelte';
   import { type TokenProvider } from './api';
   import {
-    modelProviders,
+    primaryModelProviders,
+    secondaryModelProviders,
     type CatalogAPI,
     type Model,
     type SettingsState,
@@ -17,6 +18,7 @@
     catalogErrors,
     perMillion,
     isPrimaryModel,
+    isSecondaryModel,
     type CatalogState,
   } from './model-catalog';
   import ModelList from './ModelList.svelte';
@@ -35,8 +37,7 @@
   let loadedSettings: SettingsState | null = null;
   const usable = (model: Model) => model.enabled && model.available;
   const eligible = (model: Model) =>
-    usable(model) &&
-    (stage === 'primary' ? isPrimaryModel(model) : model.provider !== 'liquid');
+    stage === 'primary' ? isPrimaryModel(model) : isSecondaryModel(model);
   let busy = $derived(
     ['idle', 'loading', 'saving', 'denied', 'disposed'].includes(view.status),
   );
@@ -178,8 +179,7 @@
         !primary ||
         !secondary ||
         !isPrimaryModel(primary) ||
-        !usable(secondary) ||
-        secondary.provider === 'liquid'}
+        !isSecondaryModel(secondary)}
       onclick={() => {
         if (primary && secondary)
           void controller?.saveSettings(primary, secondary);
@@ -216,8 +216,8 @@
   {#key stage}<ModelSearch
       prefix="settings"
       providers={stage === 'primary'
-        ? ['liquid']
-        : modelProviders.filter((p) => p !== 'liquid')}
+        ? primaryModelProviders
+        : secondaryModelProviders}
       initialProvider={stage === 'primary' ? 'liquid' : 'openrouter'}
       allProviders={false}
       locked={searchLocked}

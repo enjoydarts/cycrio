@@ -15,6 +15,7 @@
   } = $props();
   const providers = {
     liquid: 'Liquid AI',
+    typesafe: 'TypeSafe（Jev）',
     openrouter: 'OpenRouter',
     openai: 'OpenAI',
     anthropic: 'Anthropic',

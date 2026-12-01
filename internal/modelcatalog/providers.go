@@ -52,7 +52,13 @@ func (f *Fetcher) Fetch(ctx context.Context, provider, workspaceID string) ([]Ca
 			return nil, ErrCredentialsRequired
 		}
 	}
-	endpoints := map[string]string{"openrouter": "https://openrouter.ai/api/v1/models", "openai": "https://api.openai.com/v1/models", "anthropic": "https://api.anthropic.com/v1/models", "liquid": "https://api.liquid.ai/decisions/v1/models"}
+	endpoints := map[string]string{
+		"openrouter":     "https://openrouter.ai/api/v1/models",
+		"openai":         "https://api.openai.com/v1/models",
+		"anthropic":      "https://api.anthropic.com/v1/models",
+		"liquid":         "https://api.liquid.ai/decisions/v1/models",
+		TypeSafeProvider: "https://api.typesafe.ai/v1/models",
+	}
 	entries := []CatalogEntry{}
 	seen := map[string]bool{}
 	cursors := map[string]bool{}
@@ -128,7 +134,7 @@ func (f *Fetcher) Fetch(ctx context.Context, provider, workspaceID string) ([]Ca
 		if decodeJSON(raw, &envelope) != nil {
 			return nil, diagnostics.Wrap(ErrUnavailable, catalogDecodeFailure(raw, key))
 		}
-		if provider == "liquid" {
+		if provider == "liquid" || provider == TypeSafeProvider {
 			envelope.Data = envelope.Models
 		}
 		if len(envelope.Data) == 0 || bytes.Equal(bytes.TrimSpace(envelope.Data), []byte("null")) {
@@ -152,7 +158,7 @@ func (f *Fetcher) Fetch(ctx context.Context, provider, workspaceID string) ([]Ca
 				return nil, ErrUnavailable
 			}
 		}
-		if provider == "openai" || provider == "liquid" {
+		if provider == "openai" || provider == "liquid" || provider == TypeSafeProvider {
 			return entries, nil
 		}
 		if provider == "openrouter" {
@@ -207,6 +213,9 @@ func parseEntry(provider string, raw json.RawMessage) (CatalogEntry, error) {
 	}
 	if len(raw) > maxRecordBytes {
 		return CatalogEntry{}, ErrInvalid
+	}
+	if provider == TypeSafeProvider {
+		return parseTypeSafeEntry(raw)
 	}
 	var v struct {
 		ID              string    `json:"id"`
@@ -291,6 +300,34 @@ func parseEntry(provider string, raw json.RawMessage) (CatalogEntry, error) {
 	}
 	return entry, nil
 }
+
+func parseTypeSafeEntry(raw json.RawMessage) (CatalogEntry, error) {
+	var data struct {
+		Name        string  `json:"name"`
+		Description *string `json:"description"`
+		ReleaseDate string  `json:"release_date"`
+	}
+	if decodeJSON(raw, &data) != nil || !validText(data.Name, 256) || strings.TrimSpace(data.Name) != data.Name || data.Description == nil || strings.ContainsRune(*data.Description, 0) {
+		return CatalogEntry{}, ErrInvalid
+	}
+	if _, err := time.Parse(time.DateOnly, data.ReleaseDate); err != nil {
+		return CatalogEntry{}, ErrInvalid
+	}
+	metadata, err := json.Marshal(data)
+	if err != nil {
+		return CatalogEntry{}, ErrInvalid
+	}
+	structuredOutput := false
+	model := Model{Provider: TypeSafeProvider, ModelID: data.Name, DisplayName: data.Name, StructuredOutput: &structuredOutput, RawMetadata: metadata, Source: "api", Available: true, Enabled: true}
+	if data.Name == TypeSafeModelID {
+		textInput, contextLength := true, int64(64000)
+		model.DisplayName = "Jev 1.14"
+		model.TextInput = &textInput
+		model.ContextLength = &contextLength
+	}
+	return CatalogEntry{Model: model}, nil
+}
+
 func contains(values []string, want string) bool {
 	for _, v := range values {
 		if v == want {

@@ -71,7 +71,7 @@ func pipelineFixture(t *testing.T) (*pipelineRepo, *secretstore.Keyring, Lease) 
 		t.Fatal(e)
 	}
 	w := Work{Run: Run{ID: uuid.NewString(), AccountID: uuid.NewString()}, OwnerID: uuid.NewString(), FolderID: uuid.NewString(), MessageID: uuid.NewString(), AttemptID: uuid.NewString(), FolderName: "INBOX", Profile: airuntime.Profile{ID: uuid.NewString(), MaxInputBytes: 4096, MaxOutputTokens: 512, TimeoutSeconds: 30, Primary: airuntime.ModelRef{Provider: "liquid", ModelID: "d1", CredentialID: uuid.NewString()}, Secondary: airuntime.ModelRef{Provider: "openai", ModelID: "synthetic", CredentialID: uuid.NewString()}}}
-	w.Credential = mailaccounts.CredentialVersion{ID: uuid.NewString(), OwnerID: w.OwnerID, AccountID: w.Run.AccountID, Version: 1}
+	w.Credential = mailaccounts.CredentialVersion{ID: uuid.NewString(), OwnerID: w.OwnerID, AccountID: w.Run.AccountID, Version: 1, Provider: "fastmail"}
 	w.Credential.Envelope, e = k.Seal([]byte(`{"login":"c3ludGhldGlj","password":"c2VjcmV0"}`), mailaccounts.CredentialAAD(w.Credential))
 	if e != nil {
 		t.Fatal(e)

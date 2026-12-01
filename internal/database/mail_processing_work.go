@@ -10,6 +10,7 @@ import (
 	"github.com/enjoydarts/cycrio/internal/mailcontent"
 	"github.com/enjoydarts/cycrio/internal/mailprocessing"
 	"github.com/enjoydarts/cycrio/internal/mailsync"
+	"github.com/enjoydarts/cycrio/internal/modelcatalog"
 	"github.com/enjoydarts/cycrio/internal/subscriptionprompts"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,7 @@ import (
 type lockedProcessing struct {
 	work                                                                            mailprocessing.Work
 	state, lease, userState, accountState, credentialID                             string
+	sourceBlocked                                                                   string
 	configVersion, accountVersion, credentialVersion, runtimeVersion, policyVersion int64
 	alive, valid                                                                    bool
 	automation                                                                      string
@@ -95,6 +97,14 @@ func (r *MailProcessingRepository) lockWork(ctx context.Context, id string, atte
 			}
 			w.valid = false
 		}
+	}
+	if w.valid {
+		w.sourceBlocked, e = processingSourceBlockedReason(ctx, tx, w.work.OwnerID, w.work.Run.AccountID, w.work.Credential.Provider, w.work.Credential.Host, p, *state.Policy, true)
+		if e != nil {
+			return fail(e)
+		}
+		w.valid = w.sourceBlocked == ""
+		w.work.GmailAIAllowed = w.valid && w.work.Credential.Provider == "gmail"
 	}
 	c := &w.work.Credential
 	e = tx.QueryRow(ctx, `SELECT id,owner_id,account_id,version,key_id,ciphertext FROM mail_account_credentials WHERE id=$1 AND owner_id=$2 AND account_id=$3 AND version=$4 AND state='active' FOR SHARE`, w.credentialID, w.work.OwnerID, w.work.Run.AccountID, w.credentialVersion).Scan(&c.ID, &c.OwnerID, &c.AccountID, &c.Version, &c.Envelope.KeyID, &c.Envelope.Ciphertext)
@@ -216,11 +226,7 @@ func (r *MailProcessingRepository) Claim(ctx context.Context) ([]mailprocessing.
 		state := w.state
 		if state == "queued" || state == "leased" || state == "running" {
 			if !w.valid {
-				if w.automation != "" {
-					e = pauseAutomation(ctx, tx, w.automation, "configuration_changed")
-				} else {
-					e = stopProcessing(ctx, tx, id, "cancelled", "configuration_unavailable")
-				}
+				e = stopInvalidProcessing(ctx, tx, w)
 				state = "cancelled"
 			} else if state == "running" && !w.alive {
 				e = stopProcessing(ctx, tx, id, "failed", "lease_expired")
@@ -231,8 +237,12 @@ func (r *MailProcessingRepository) Claim(ctx context.Context) ([]mailprocessing.
 		}
 		var candidate mailprocessing.Lease
 		if e == nil && state == "queued" {
-			candidate = mailprocessing.Lease{RunID: id, LeaseID: uuid.NewString()}
-			_, e = tx.Exec(ctx, `UPDATE mail_processing_runs SET state='leased',lease_id=$2,lease_until=clock_timestamp()+interval '2 minutes' WHERE id=$1`, id, candidate.LeaseID)
+			var held bool
+			held, e = stopUnstartedTypeSafeRun(ctx, tx, w)
+			if e == nil && !held {
+				candidate = mailprocessing.Lease{RunID: id, LeaseID: uuid.NewString()}
+				_, e = tx.Exec(ctx, `UPDATE mail_processing_runs SET state='leased',lease_id=$2,lease_until=clock_timestamp()+interval '2 minutes' WHERE id=$1`, id, candidate.LeaseID)
+			}
 		}
 		if e != nil {
 			tx.Rollback(ctx)
@@ -251,15 +261,25 @@ func (r *MailProcessingRepository) Claim(ctx context.Context) ([]mailprocessing.
 	}
 	return out, nil
 }
+
+func stopInvalidProcessing(ctx context.Context, tx pgx.Tx, w lockedProcessing) error {
+	if w.automation != "" {
+		reason := w.sourceBlocked
+		if reason == "" {
+			reason = "configuration_changed"
+		}
+		return pauseAutomation(ctx, tx, w.automation, reason)
+	}
+	reason := w.sourceBlocked
+	if reason == "" {
+		reason = "configuration_unavailable"
+	}
+	return stopProcessing(ctx, tx, w.work.Run.ID, "cancelled", reason)
+}
+
 func rejectProcessing(ctx context.Context, tx pgx.Tx, l mailprocessing.Lease, w lockedProcessing) error {
 	if !w.valid {
-		var e error
-		if w.automation != "" {
-			e = pauseAutomation(ctx, tx, w.automation, "configuration_changed")
-		} else {
-			e = stopProcessing(ctx, tx, l.RunID, "cancelled", "configuration_unavailable")
-		}
-		if e != nil {
+		if e := stopInvalidProcessing(ctx, tx, w); e != nil {
 			return e
 		}
 		if e := tx.Commit(ctx); e != nil {
@@ -284,7 +304,7 @@ func skipProtectedReanalysis(ctx context.Context, tx pgx.Tx, l mailprocessing.Le
 		if _, e := tx.Exec(ctx, `UPDATE mail_processing_items SET state='cancelled',error_code='cancelled',finished_at=clock_timestamp() WHERE id=$1 AND state IN ('queued','running')`, w.work.AttemptID); e != nil {
 			return processingError(e)
 		}
-		if e := settleProcessingRun(ctx, tx, l.RunID); e != nil {
+		if e := settleProcessingRun(ctx, tx, l.RunID, false); e != nil {
 			return processingError(e)
 		}
 		if e := tx.Commit(ctx); e != nil {
@@ -294,6 +314,47 @@ func skipProtectedReanalysis(ctx context.Context, tx pgx.Tx, l mailprocessing.Le
 	}
 	return nil
 }
+
+func stopUnstartedTypeSafeRun(ctx context.Context, tx pgx.Tx, w lockedProcessing) (bool, error) {
+	hold, err := typeSafeHold(ctx, tx, w.work.Profile)
+	if err != nil || hold == "" {
+		return false, err
+	}
+	return true, stopProcessing(ctx, tx, w.work.Run.ID, "cancelled", hold)
+}
+
+func rejectTypeSafeStart(ctx context.Context, tx pgx.Tx, w lockedProcessing) error {
+	held, err := stopUnstartedTypeSafeRun(ctx, tx, w)
+	if err != nil || !held {
+		return err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return processingError(err)
+	}
+	return mailprocessing.ErrNotFound
+}
+
+func cancelUnsubmittedTypeSafeAttempt(ctx context.Context, tx pgx.Tx, w lockedProcessing, hold string) error {
+	// Preserve every sibling that has already started. Cancel queued snapshots
+	// and this child only while no provider call exists for its attempt.
+	tag, err := tx.Exec(ctx, `UPDATE mail_processing_items SET state='cancelled',error_code=$3,finished_at=clock_timestamp()
+ WHERE run_id=$1 AND (state='queued' OR (id=$2 AND state='running'))
+ AND NOT EXISTS(SELECT FROM ai_calls WHERE operation_id=$2)`, w.work.Run.ID, w.work.AttemptID, hold)
+	if err != nil {
+		return processingError(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return mailprocessing.ErrConflict
+	}
+	if err = settleProcessingRun(ctx, tx, w.work.Run.ID, true); err != nil {
+		return err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return processingError(err)
+	}
+	return mailprocessing.ErrNotFound
+}
+
 func (r *MailProcessingRepository) Start(ctx context.Context, l mailprocessing.Lease) (mailprocessing.Work, error) {
 	if !mailprocessing.ValidID(l.LeaseID) {
 		return mailprocessing.Work{}, mailprocessing.ErrInvalid
@@ -307,6 +368,9 @@ func (r *MailProcessingRepository) Start(ctx context.Context, l mailprocessing.L
 		return mailprocessing.Work{}, mailprocessing.ErrNotFound
 	}
 	if e = rejectProcessing(ctx, tx, l, w); e != nil {
+		return mailprocessing.Work{}, e
+	}
+	if e = rejectTypeSafeStart(ctx, tx, w); e != nil {
 		return mailprocessing.Work{}, e
 	}
 	if e = skipProtectedReanalysis(ctx, tx, l, w); e != nil {
@@ -354,6 +418,18 @@ func (r *MailProcessingRepository) beginCall(ctx context.Context, l mailprocessi
 	}
 	if e = skipProtectedReanalysis(ctx, tx, l, w); e != nil {
 		return airuntime.Call{}, e
+	}
+	if stage == "classification" && w.work.Profile.Primary.Provider == modelcatalog.TypeSafeProvider {
+		if err := lockTypeSafeHold(ctx, tx, w.work.Profile.Primary.CredentialID, false); err != nil {
+			return airuntime.Call{}, processingError(err)
+		}
+		hold, err := typeSafeHold(ctx, tx, w.work.Profile)
+		if err != nil || hold != "" {
+			if err != nil {
+				return airuntime.Call{}, err
+			}
+			return airuntime.Call{}, cancelUnsubmittedTypeSafeAttempt(ctx, tx, w, hold)
+		}
 	}
 	if stage == "extraction" {
 		var primaryDone bool
@@ -432,9 +508,11 @@ func validProcessingCompletion(c mailprocessing.Completion) bool {
 		return false
 	}
 	switch c.ErrorCode {
-	case "", "authentication_failed", "tls_failed", "connection_failed", "timeout", "invalid_response", "cancelled", "credentials_unavailable", "source_missing", "uid_validity_changed", "input_too_large", "unsupported_content", "configuration_unavailable", "execution_panic", "recording_failed", "lease_expired", "invalid_request", "transport_error", "request_cancelled", "response_read", "response_too_large", "invalid_json", "provider_http", "provider_error", "model_mismatch", "invalid_output", "refusal", "incomplete", "generation_mismatch", "provider_unavailable", "budget_exceeded", "budget_unknown", "budget_pending":
+	case "", "authentication_failed", "tls_failed", "connection_failed", "timeout", "invalid_response", "cancelled", "credentials_unavailable", "source_missing", "uid_validity_changed", "input_too_large", "unsupported_content", "configuration_unavailable", "execution_panic", "recording_failed", "lease_expired", "invalid_request", "transport_error", "request_cancelled", "response_read", "response_too_large", "invalid_json", "provider_http", "provider_error", "model_mismatch", "invalid_output", "refusal", "incomplete", "generation_mismatch", "provider_unavailable", "budget_exceeded", "budget_unknown", "budget_pending", mailprocessing.GmailEligibilityRequired, "reauthorization_required", "gmail_mcp_quota_exceeded", "gmail_mcp_resync_required", "gmail_mcp_content_omitted":
 	default:
-		return false
+		if !airuntime.TypeSafeOutcome(c.ErrorCode) {
+			return false
+		}
 	}
 	raw, e := json.Marshal(ai.Extraction{Events: c.Events})
 	if c.Events == nil {
@@ -483,9 +561,15 @@ func (r *MailProcessingRepository) Finish(ctx context.Context, l mailprocessing.
 	// Mail access can detect a changed generation or invalid credentials before
 	// the next UID discovery. Preserve this one result and atomically stop the
 	// remaining automatic snapshots; only new explicit scope consent can resume.
-	if w.automation != "" && (in.ErrorCode == "uid_validity_changed" || in.ErrorCode == "authentication_failed" || in.ErrorCode == "credentials_unavailable") {
+	gmailAccessLost := w.work.Credential.Provider == "gmail" && (in.ErrorCode == "reauthorization_required" || in.ErrorCode == "authentication_failed")
+	if w.automation != "" && (in.ErrorCode == "uid_validity_changed" || in.ErrorCode == "authentication_failed" || in.ErrorCode == "credentials_unavailable" || in.ErrorCode == "reauthorization_required") {
 		if e = pauseAutomation(ctx, tx, w.automation, in.ErrorCode); e != nil {
 			return e
+		}
+		if gmailAccessLost {
+			if e = markGmailNeedsReauth(ctx, tx, w.work.OwnerID, w.work.Run.AccountID); e != nil {
+				return e
+			}
 		}
 		return processingError(tx.Commit(ctx))
 	}
@@ -508,7 +592,12 @@ func (r *MailProcessingRepository) Finish(ctx context.Context, l mailprocessing.
 		if _, e = tx.Exec(ctx, `UPDATE mail_processing_runs SET completed_count=completed_count+1,related_count=related_count+$2,unrelated_count=unrelated_count+$3,failed_count=failed_count+$4 WHERE id=$1`, l.RunID, related, unrelated, failed); e != nil {
 			return diagnostics.Wrap(mailprocessing.ErrUnavailable, e)
 		}
-		if e = settleProcessingRun(ctx, tx, l.RunID); e != nil {
+		if e = settleProcessingRun(ctx, tx, l.RunID, false); e != nil {
+			return e
+		}
+	}
+	if gmailAccessLost {
+		if e = markGmailNeedsReauth(ctx, tx, w.work.OwnerID, w.work.Run.AccountID); e != nil {
 			return e
 		}
 	}

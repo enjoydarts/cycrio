@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { ApiError } from './api.ts';
+import { processingBlocked } from './mail-processing-text.ts';
 import {
   createMailProcessingAPI,
   parseProcessingPreview,
@@ -16,6 +17,20 @@ import {
   processingResult,
   processingPolicy,
 } from './mail-processing-fixtures.ts';
+
+test('parses TypeSafe holds and explains why new analysis is paused', () => {
+  for (const [reason, note] of [
+    ['typesafe_rate_limited', /待機期間/],
+    ['typesafe_insufficient_balance', /残高.*接続テスト/],
+  ] as const) {
+    const preview = parseProcessingPreview(
+      { ...processingPreview(), ready: false, blocked_reason: reason },
+      ids.account,
+    );
+    assert.equal(preview.blocked_reason, reason);
+    assert.match(processingBlocked[preview.blocked_reason], note);
+  }
+});
 test('reanalysis explicitly sends the cutoff and consent and accepts a batch larger than 100', async () => {
   let sent: RequestInit | undefined,
     path = '';

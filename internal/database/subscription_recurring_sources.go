@@ -41,6 +41,7 @@ var recurringMatchesSQL = ` JOIN LATERAL (
  JOIN users recurring_owner ON recurring_owner.id=c.owner_id AND recurring_owner.state='active'
  JOIN mail_accounts recurring_account ON recurring_account.owner_id=c.owner_id AND recurring_account.id=c.account_id AND recurring_account.state='ready'
  WHERE contract.provenance='owner_confirmed' AND contract.deleted_at IS NULL AND contract.status='active'
+ AND NOT ` + hasUnavailableGmailContractSource("contract.owner_id", "contract.id") + `
  AND contract.contract_kind<>'fixed_term'
  AND (matched.renewal_agrees OR (matched.renewal_unknown AND c.event->>'auto_renew'='true'))
  AND (contract.auto_renew IS NULL OR c.event->>'auto_renew' IS NULL OR contract.auto_renew::text=c.event->>'auto_renew')

@@ -66,7 +66,8 @@ func observeNotificationReviews(ctx context.Context, tx pgx.Tx, owner string, p 
  coalesce(coalesce(r.finished_at,r.created_at)>=s.email_since,false),
  coalesce(coalesce(r.finished_at,r.created_at)>=s.push_since,false)
  FROM notification_review_pending pending JOIN mail_processing_runs r ON r.owner_id=pending.owner_id AND r.id=pending.run_id JOIN notification_review_state s ON s.owner_id=r.owner_id
- WHERE pending.owner_id=$1 AND r.state='completed' AND pending.completed_at<=$2
+ JOIN mail_accounts source_account ON source_account.owner_id=r.owner_id AND source_account.id=r.account_id
+ WHERE pending.owner_id=$1 AND r.state='completed' AND pending.completed_at<=$2 AND NOT (`+unavailableGmailSource+`)
  ORDER BY pending.completed_at,pending.run_id LIMIT 50`, owner, now)
 	if err != nil {
 		return notificationError(err)

@@ -17,6 +17,7 @@ import {
 
 export const providerNames = {
   liquid: 'Liquid AI（D1）',
+  typesafe: 'TypeSafe（Jev）',
   openrouter: 'OpenRouter',
   openai: 'OpenAI',
   anthropic: 'Anthropic',
@@ -34,11 +35,21 @@ export const catalogErrors: Record<ErrorCode, string> = {
 };
 export const capability = (value: boolean | null) =>
   value === null ? '不明' : value ? '対応' : '非対応';
-export const isPrimaryModel = (model: Model) =>
-  model.provider === 'liquid' &&
+type ModelEligibility = Pick<
+  Model,
+  'provider' | 'model_id' | 'enabled' | 'available'
+>;
+export const typeSafeModelID = 'jev-1.14.0';
+export const isPrimaryModel = (model: ModelEligibility) =>
   model.enabled &&
   model.available &&
-  /^d1(?:[-/.].+)?$/.test(model.model_id);
+  ((model.provider === 'liquid' && /^d1(?:[-/.].+)?$/.test(model.model_id)) ||
+    (model.provider === 'typesafe' && model.model_id === typeSafeModelID));
+export const isSecondaryModel = (model: ModelEligibility) =>
+  model.enabled &&
+  model.available &&
+  model.provider !== 'liquid' &&
+  model.provider !== 'typesafe';
 export const nullableCapability = (value: FormDataEntryValue | null) =>
   value === 'true' ? true : value === 'false' ? false : null;
 export const datetime = (value: string | null) =>

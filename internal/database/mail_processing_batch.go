@@ -25,6 +25,9 @@ func (r *MailProcessingRepository) StartBatch(ctx context.Context, l mailprocess
 	if err = rejectProcessing(ctx, tx, l, w); err != nil {
 		return nil, err
 	}
+	if err = rejectTypeSafeStart(ctx, tx, w); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, `SELECT id::text FROM mail_processing_items WHERE run_id=$1 AND state='queued' ORDER BY created_at,id LIMIT $2`, l.RunID, limit)
 	if err != nil {
 		return nil, processingError(err)
@@ -71,7 +74,7 @@ func (r *MailProcessingRepository) StartBatch(ctx context.Context, l mailprocess
 		return nil, mailprocessing.ErrNotFound
 	}
 	if len(works) == 0 {
-		if err = settleProcessingRun(ctx, tx, l.RunID); err != nil {
+		if err = settleProcessingRun(ctx, tx, l.RunID, false); err != nil {
 			return nil, err
 		}
 		if err = tx.Commit(ctx); err != nil {
@@ -105,10 +108,10 @@ func requireProcessingAttempt(ctx context.Context, tx pgx.Tx, l mailprocessing.L
 	return nil
 }
 
-func settleProcessingRun(ctx context.Context, tx pgx.Tx, id string) error {
+func settleProcessingRun(ctx context.Context, tx pgx.Tx, id string, cancelEmpty bool) error {
 	_, err := tx.Exec(ctx, `WITH pending AS (SELECT EXISTS(SELECT 1 FROM mail_processing_items WHERE run_id=$1 AND state='running') AS running,EXISTS(SELECT 1 FROM mail_processing_items WHERE run_id=$1 AND state='queued') AS queued)
-	UPDATE mail_processing_runs SET state=CASE WHEN p.running THEN 'running' WHEN p.queued THEN 'queued' ELSE 'completed' END,
+	UPDATE mail_processing_runs SET state=CASE WHEN p.running THEN 'running' WHEN p.queued THEN 'queued' WHEN $2 AND completed_count=0 THEN 'cancelled' ELSE 'completed' END,
 	lease_id=CASE WHEN p.running THEN lease_id ELSE NULL END,lease_until=CASE WHEN p.running THEN lease_until ELSE NULL END,
-	finished_at=CASE WHEN p.running OR p.queued THEN NULL ELSE clock_timestamp() END FROM pending p WHERE id=$1`, id)
+	finished_at=CASE WHEN p.running OR p.queued THEN NULL ELSE clock_timestamp() END FROM pending p WHERE id=$1`, id, cancelEmpty)
 	return processingError(err)
 }

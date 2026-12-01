@@ -61,7 +61,7 @@ func standardRouteReady(ctx context.Context, q runtimeQuery, p airuntime.Profile
 }
 
 func processingStandardTerms(ctx context.Context, q runtimeQuery, p airuntime.Profile) (*mailprocessing.StandardTermsState, error) {
-	out := &mailprocessing.StandardTermsState{Primary: mailprocessing.CurrentPrimaryTerms(), BlockedReason: "runtime_inactive"}
+	out := &mailprocessing.StandardTermsState{Primary: mailprocessing.PrimaryTermsFor(p.Primary.Provider), BlockedReason: "runtime_inactive"}
 	if p.ID == "" {
 		return out, nil
 	}
@@ -179,7 +179,10 @@ func (r *MailProcessingRepository) SaveStandardPolicy(ctx context.Context, actor
 	primary := in.PrimaryRetention
 	var terms *mailprocessing.Terms
 	if in.PrimaryMode == "standard" {
-		t := mailprocessing.CurrentPrimaryTerms()
+		t := mailprocessing.PrimaryTermsFor(p.Primary.Provider)
+		if t.ID != in.PrimaryTermsID {
+			return empty, mailprocessing.ErrConflict
+		}
 		terms = &t
 		primary = t.Summary
 	}
