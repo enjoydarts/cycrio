@@ -30,6 +30,7 @@ type Basis struct {
 	PolicyVersion  int64  `json:"policy_version"`
 }
 type Progress struct {
+	GmailSearchPartial bool  `json:"gmail_search_partial,omitempty"`
 	BootstrapComplete  bool  `json:"bootstrap_complete"`
 	HistoricalComplete bool  `json:"historical_complete"`
 	DiscoveredCount    int64 `json:"discovered_count"`

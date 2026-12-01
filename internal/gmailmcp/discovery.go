@@ -75,10 +75,17 @@ type searchRequest struct {
 }
 
 type searchResult struct {
-	Threads  []threadData    `json:"threads"`
-	Next     string          `json:"nextPageToken"`
-	Omitted  json.RawMessage `json:"omittedContent"`
-	Estimate *json.Number    `json:"resultCountEstimate"`
+	Threads  []threadData     `json:"threads"`
+	Next     string           `json:"nextPageToken"`
+	Omitted  *searchOmissions `json:"omittedContent"`
+	Estimate *json.Number     `json:"resultCountEstimate"`
+}
+
+type searchOmissions struct {
+	Reasons []struct {
+		Reason string `json:"reason"`
+		Count  int32  `json:"omittedCount"`
+	} `json:"omittedReasonCounts"`
 }
 
 func (c *Client) Discover(ctx context.Context, _ string, _ []byte, r mailsync.PageRequest) (mailsync.Page, error) {
@@ -251,14 +258,14 @@ func (c *Client) scanPage(ctx context.Context, state *scanCursor, p *mailsync.Pa
 				return err
 			}
 		default:
-			if err := w.search(ctx, &s, allowed); err != nil {
+			if err := w.search(ctx, &s, allowed, p); err != nil {
 				return err
 			}
 		}
 	}
 }
 
-func (w *scanWindow) search(ctx context.Context, s *session, allowed map[string]bool) error {
+func (w *scanWindow) search(ctx context.Context, s *session, allowed map[string]bool, p *mailsync.Page) error {
 	// The tool accepts calendar dates and does not publish the date timezone.
 	// Overfetch days covering the window and timezone offsets, then check
 	// each authenticated epoch timestamp against the exact frozen interval.
@@ -290,9 +297,17 @@ func (w *scanWindow) search(ctx context.Context, s *session, allowed map[string]
 			return failure("invalid_response")
 		}
 	}
-	if len(result.Omitted) > 0 && string(result.Omitted) != "null" || estimate > 0 && len(result.Threads) == 0 && result.Next == "" {
-		return failure(CodeContentOmitted)
+	if result.Omitted != nil {
+		for _, reason := range result.Omitted.Reasons {
+			if !validVisibleASCII(reason.Reason, 128) || reason.Count <= 0 {
+				return failure(CodeContentOmitted)
+			}
+		}
 	}
+	// A reported exclusion does not invalidate the threads that Gmail returned.
+	// The estimate is not an exact total. Warn without inventing a count.
+	p.GmailSearchPartial = p.GmailSearchPartial || result.Omitted != nil ||
+		estimate > 0 && w.Next == "" && len(result.Threads) == 0 && result.Next == ""
 	if len(result.Threads) > threadsPerSearch {
 		return failure("invalid_response")
 	}

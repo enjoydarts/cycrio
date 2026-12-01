@@ -81,8 +81,6 @@ func TestDiscoverValidatesReceiptViaMetadataAndStopsOnOmission(t *testing.T) {
 		{`{"threads":[{"id":"t","messageCount":1,"messages":[{"id":"m","labelIds":["INBOX"]}]}]}`, `{"id":"m","labelIds":["INBOX"],"date":"2026-02-01T00:00:00Z"}`, "invalid_response"},
 		{`{"threads":[{"id":"t","messageCount":1,"messages":[{"id":"m","labelIds":null}]}]}`, syntheticMessage("m", "INBOX", start), ""},
 		{`{"threads":[{"id":"t","messageCount":1,"messages":[{"id":"m"}]}]}`, `{"id":"m"}`, CodeContentOmitted},
-		{`{"resultCountEstimate":1}`, "", CodeContentOmitted},
-		{`{"resultCountEstimate":"1"}`, "", CodeContentOmitted},
 		{`{"resultCountEstimate":"-1"}`, "", "invalid_response"},
 		{`{"resultCountEstimate":"1.5"}`, "", "invalid_response"},
 		{`{"resultCountEstimate":"9223372036854775808"}`, "", "invalid_response"},
@@ -107,6 +105,40 @@ func TestDiscoverValidatesReceiptViaMetadataAndStopsOnOmission(t *testing.T) {
 			tt.wantCode != "" && (!hasCode(err, tt.wantCode) || p.Cursor != "" || p.Done) {
 			t.Fatalf("unexpected page %#v and error %v (want %s)", p, err, tt.wantCode)
 		}
+	}
+}
+
+func TestDiscoverContinuesAfterReportedOmissions(t *testing.T) {
+	inside := syntheticMessage("available", "INBOX", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC))
+	calls := 0
+	client := NewClient("synthetic-token", mockGoogle(t, false, func(req syntheticRequest) *http.Response {
+		calls++
+		if req.Params.Name != "search_threads" {
+			t.Fatalf("unexpected tool %s", req.Params.Name)
+		}
+		if calls == 1 {
+			return toolResult(req, `{"threads":[{"id":"thread","messageCount":1,"messages":[`+inside+`]}],"omittedContent":{"omittedReasonCounts":[{"reason":"SPAM","omittedCount":2}]},"nextPageToken":"next"}`)
+		}
+		if req.Params.Arguments["pageToken"] != "next" {
+			t.Fatal("search did not continue with the returned page token")
+		}
+		return toolResult(req, `{"resultCountEstimate":"3"}`)
+	}), noQuotaLimit)
+	req := mailsync.PageRequest{Provider: "gmail", Mode: "historical", Folder: "INBOX", Since: "2026-02-01", Before: "2026-02-02", Limit: 100}
+	p, err := client.Discover(context.Background(), "", nil, req)
+	if err != nil || !p.Done || !p.GmailSearchPartial || !reflect.DeepEqual(p.RemoteIDs, []string{"available"}) || calls != 2 {
+		t.Fatalf("available discovery did not finish: page=%#v, calls=%d, err=%v", p, calls, err)
+	}
+}
+
+func TestDiscoverReportsEmptySearchWithPositiveEstimate(t *testing.T) {
+	client := NewClient("synthetic-token", mockGoogle(t, false, func(req syntheticRequest) *http.Response {
+		return toolResult(req, `{"resultCountEstimate":"1"}`)
+	}), noQuotaLimit)
+	req := mailsync.PageRequest{Provider: "gmail", Mode: "historical", Folder: "INBOX", Since: "2026-02-01", Before: "2026-02-02", Limit: 100}
+	p, err := client.Discover(context.Background(), "", nil, req)
+	if err != nil || !p.Done || !p.GmailSearchPartial || len(p.RemoteIDs) != 0 {
+		t.Fatalf("empty search did not finish: page=%#v, err=%v", p, err)
 	}
 }
 

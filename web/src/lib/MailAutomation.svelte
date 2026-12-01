@@ -5,7 +5,11 @@
   import { onMount } from 'svelte';
   import { PUBLIC_API_BASE_URL } from '$app/env/public';
   import { getAppSession } from './app-context.ts';
-  import { gmailConnectionReasons, type MailAccount } from './mail-api.ts';
+  import {
+    gmailConnectionReasons,
+    gmailSearchCoverageNotice,
+    type MailAccount,
+  } from './mail-api.ts';
   import { mailFolderLabel } from './mail-controller.ts';
   import {
     createMailAutomationAPI,
@@ -236,6 +240,9 @@
       <p class="status" role="status">
         {automationProgressStatus(s)}
       </p>
+      {#if s.progress.gmail_search_partial}<p role="status">
+          {gmailSearchCoverageNotice}
+        </p>{/if}
       {#if aiWaiting && typeSafeHold !== 'typesafe_rate_limited' && session.user?.role === 'platform_admin'}
         <ActionLink
           wrap

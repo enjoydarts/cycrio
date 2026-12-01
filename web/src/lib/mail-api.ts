@@ -17,6 +17,8 @@ export const probeErrors = [
   'gmail_mcp_content_omitted',
 ] as const;
 export type ProbeError = (typeof probeErrors)[number];
+export const gmailSearchCoverageNotice =
+  'Gmail の検索結果に含まれないメールがある可能性があります。取得できたメールを取り込みの対象にします。';
 export const gmailConnectionReasons = {
   reauthorization_required:
     '旧 Gmail REST の連携から切り替える場合は新しい Gmail MCP 接続を追加してください。すでに Gmail MCP を使っている場合は、同じ Google アカウントで再認証してください。',

@@ -4,6 +4,10 @@
   import { inclusiveEnd } from './mail-automation-api.ts';
   import { processingDate, processingReasons } from './mail-processing-text.ts';
   import {
+    gmailConnectionReasons,
+    gmailSearchCoverageNotice,
+  } from './mail-api.ts';
+  import {
     automationProgressStatus,
     automationProgressDescription,
     automationAIWaiting,
@@ -16,6 +20,7 @@
     compact?: boolean;
   } = $props();
   const reason = (code: string) =>
+    (gmailConnectionReasons as Record<string, string>)[code] ??
     (processingReasons as Record<string, string>)[code] ??
     '接続や送信条件を確認してください。';
   const modeNames: Record<string, string> = {
@@ -60,6 +65,9 @@
         {#if s.retry_at}<p>
             次の接続確認：{processingDate(s.retry_at)}（日本時間）
           </p>{/if}
+        {#if s.progress.gmail_search_partial}<p class="warning" role="status">
+            {gmailSearchCoverageNotice}
+          </p>{/if}
         <MailAutomationActivity state={s} />
         {#if !compact}<dl>
             {#each [['発見', s.progress.discovered_count], ['解析待ち', s.progress.pending_count], ['解析済み', s.progress.completed_count], ['解析失敗', s.progress.failed_count], ['結果不明', s.progress.unknown_count]] as [name, count]}<div
@@ -89,6 +97,9 @@
                   </p>
                   {#if run.mode !== 'bootstrap'}<p>
                       確認 {run.examined_count} 件 · 発見 {run.added_count} 件
+                    </p>{/if}
+                  {#if run.gmail_search_partial}<p class="warning">
+                      {gmailSearchCoverageNotice}
                     </p>{/if}
                   {#if run.error_code}<p class="warning">
                       {reason(run.error_code)}

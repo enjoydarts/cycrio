@@ -19,6 +19,7 @@ export type SyncRun = {
   folder_count: number;
   completed_folders: number;
   error_code: ProbeError;
+  gmail_search_partial?: boolean;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -107,6 +108,8 @@ function parseRun(value: unknown, accountID: string): SyncRun {
     ].includes(value.state) ||
     typeof value.error_code !== 'string' ||
     !probeErrors.some((code) => code === value.error_code) ||
+    (value.gmail_search_partial !== undefined &&
+      typeof value.gmail_search_partial !== 'boolean') ||
     !count(value.max_messages, 1) ||
     !date(value.since) ||
     !date(value.before) ||
@@ -125,6 +128,9 @@ function parseRun(value: unknown, accountID: string): SyncRun {
     account_id: accountID,
     state: value.state as SyncRun['state'],
     error_code: value.error_code as ProbeError,
+    ...(typeof value.gmail_search_partial === 'boolean'
+      ? { gmail_search_partial: value.gmail_search_partial }
+      : {}),
     since: value.since as string,
     before: value.before as string,
     max_messages: value.max_messages,

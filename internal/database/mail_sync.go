@@ -16,11 +16,11 @@ var _ mailsync.Repository = (*MailSyncRepository)(nil)
 
 func NewMailSyncRepository(p *pgxpool.Pool) *MailSyncRepository { return &MailSyncRepository{p} }
 
-const mailSyncColumns = `id,account_id,state,coalesce(since::text,''),coalesce(before::text,''),error_code,max_messages,examined_count,added_count,folder_count,completed_folders,created_at,started_at,finished_at,mode,discovery_page_count`
+const mailSyncColumns = `id,account_id,state,coalesce(since::text,''),coalesce(before::text,''),error_code,max_messages,examined_count,added_count,folder_count,completed_folders,created_at,started_at,finished_at,mode,discovery_page_count,gmail_search_partial`
 
 func scanMailSync(row pgx.Row) (mailsync.Run, error) {
 	var r mailsync.Run
-	e := row.Scan(&r.ID, &r.AccountID, &r.State, &r.Since, &r.Before, &r.ErrorCode, &r.MaxMessages, &r.ExaminedCount, &r.AddedCount, &r.FolderCount, &r.CompletedFolders, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Mode, &r.DiscoveryPageCount)
+	e := row.Scan(&r.ID, &r.AccountID, &r.State, &r.Since, &r.Before, &r.ErrorCode, &r.MaxMessages, &r.ExaminedCount, &r.AddedCount, &r.FolderCount, &r.CompletedFolders, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Mode, &r.DiscoveryPageCount, &r.GmailSearchPartial)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return r, mailsync.ErrNotFound
 	}

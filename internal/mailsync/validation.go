@@ -36,6 +36,9 @@ func ValidInput(in Input) bool {
 
 // ValidPage checks a complete adapter result before any durable state advances.
 func ValidPage(req PageRequest, p Page) bool {
+	if p.GmailSearchPartial && (req.Provider != "gmail" || req.Mode == "bootstrap") {
+		return false
+	}
 	if APIProvider(req.Provider) {
 		if req.Mode != "" && req.Mode != "manual" && req.Mode != "bootstrap" && req.Mode != "historical" && req.Mode != "incremental" {
 			return false

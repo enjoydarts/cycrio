@@ -5,6 +5,7 @@
   import type { TokenProvider } from './api.ts';
   import {
     gmailConnectionReasons,
+    gmailSearchCoverageNotice,
     type MailAccount,
     type ProbeError,
   } from './mail-api.ts';
@@ -280,6 +281,9 @@
         </dl>
         {#if run.state === 'limited'}<p class="sync-help">
             指定した上限で停止しました。対象期間のすべてを確認できたとは限りません。
+          </p>{/if}
+        {#if run.gmail_search_partial}<p class="sync-help">
+            {gmailSearchCoverageNotice}
           </p>{/if}
         {#if run.error_code}<p class="sync-help">
             {reasons[run.error_code]}

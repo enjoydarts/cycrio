@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/enjoydarts/cycrio/internal/mailautomation"
 	"github.com/enjoydarts/cycrio/internal/mailprocessing"
 	"github.com/enjoydarts/cycrio/internal/mailsync"
 	"github.com/enjoydarts/cycrio/internal/secretstore"
@@ -37,7 +38,8 @@ func testMailAPISyncEncryptedCursorResumeAndAccountDeduplication(t *testing.T, p
 	refs := syncRefs(1)
 	refs[0].RemoteFingerprint = refs[0].Fingerprint
 	envelope := secretstore.Envelope{KeyID: "test", Ciphertext: []byte("encrypted-cursor-one")}
-	if err := r.Finish(ctx, lease, mailsync.Page{RemoteIDs: []string{"message"}, CursorEnvelope: envelope, Initialized: true}, refs, ""); err != nil {
+	partial := provider == "gmail"
+	if err := r.Finish(ctx, lease, mailsync.Page{RemoteIDs: []string{"message"}, CursorEnvelope: envelope, Initialized: true, GmailSearchPartial: partial}, refs, ""); err != nil {
 		t.Fatal(err)
 	}
 	lease, work = syncStart(t, r)
@@ -46,6 +48,10 @@ func testMailAPISyncEncryptedCursorResumeAndAccountDeduplication(t *testing.T, p
 	}
 	if err := r.Finish(ctx, lease, mailsync.Page{CursorEnvelope: secretstore.Envelope{KeyID: "test", Ciphertext: []byte("encrypted-cursor-two")}, Initialized: true, Done: true}, nil, ""); err != nil {
 		t.Fatal(err)
+	}
+	runs, err := r.List(ctx, owner, account)
+	if err != nil || len(runs) != 1 || runs[0].State != "completed" || runs[0].AddedCount != 1 || runs[0].GmailSearchPartial != partial {
+		t.Fatalf("unexpected discovery result: %#v, %v", runs, err)
 	}
 	// A second selected label must reuse the existing encrypted source identity.
 	second := uuid.NewString()
@@ -225,8 +231,13 @@ func testMailAPIAutomationMapsExistingReferenceAcrossLabels(t *testing.T, provid
 	refs := syncRefs(1)
 	refs[0].Fingerprint = original
 	refs[0].RemoteFingerprint = original
-	if err := r.Finish(ctx, lease, mailsync.Page{RemoteIDs: []string{"remote"}, Initialized: true, CursorEnvelope: cursor, Done: true}, refs, ""); err != nil {
+	partial := provider == "gmail"
+	if err := r.Finish(ctx, lease, mailsync.Page{RemoteIDs: []string{"remote"}, Initialized: true, CursorEnvelope: cursor, Done: true, GmailSearchPartial: partial}, refs, ""); err != nil {
 		t.Fatal(err)
+	}
+	current, err := automation.Read(ctx, f.owner, f.account)
+	if err != nil || current.State != "enabled" || current.Progress.GmailSearchPartial != partial {
+		t.Fatalf("unexpected automatic discovery state: %#v, %v", current, err)
 	}
 	var message, folder string
 	if err := pool.QueryRow(ctx, `SELECT member.message_id,m.folder_id FROM mail_automation_messages member JOIN mail_discovered_messages m ON m.id=member.message_id WHERE member.account_id=$1`, f.account).Scan(&message, &folder); err != nil || message != original || folder != f.folder {
@@ -386,5 +397,35 @@ func TestMailAPIMigrationRoundTripPreservesUIDRecords(t *testing.T) {
 	var version int
 	if err := pool.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`).Scan(&version); err != nil || version != 20 {
 		t.Fatal(version, err)
+	}
+}
+
+func TestGmailSearchPartialMigrationAllowsExplicitResumeWithSavedScope(t *testing.T) {
+	f, automation, in := automaticFixtureForProcessing(t, processingForAPIProvider(t, "gmail"))
+	allowGmailFixture(t, f, "gmail", in.PolicyVersion)
+	ctx := t.Context()
+	original, err := automation.Save(ctx, f.owner, f.account, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := f.runtime.pool
+	p := automationMigrationProvider(t, pool)
+	results, err := p.DownTo(ctx, 55)
+	if err != nil || len(results) != 1 || results[0].Direction != "down" || results[0].Source.Version != 56 {
+		t.Fatalf("could not restore the previous schema: %v, %v", results, err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE mail_automations SET state='needs_confirmation',reason='gmail_mcp_content_omitted' WHERE id=$1`, original.ID); err != nil {
+		t.Fatal(err)
+	}
+	results, err = p.Up(ctx)
+	assertMigrationRange(t, results, err, 56, 56)
+	stopped, err := automation.Read(ctx, f.owner, f.account)
+	if err != nil || stopped.State != "stopped" || !stopped.Ready || stopped.Generation != original.Generation ||
+		stopped.Scope == nil || *stopped.Scope != *original.Scope {
+		t.Fatalf("migration did not retain stopped scope: %#v, %v", stopped, err)
+	}
+	resumed, err := automation.Resume(ctx, f.owner, f.account, mailautomation.Control{ExpectedSettingsVersion: stopped.Version, RequestID: uuid.NewString()})
+	if err != nil || resumed.State != "enabled" || resumed.Generation != original.Generation {
+		t.Fatalf("could not resume saved scope: %#v, %v", resumed, err)
 	}
 }

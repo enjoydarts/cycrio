@@ -8,7 +8,7 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-const latestMigrationVersion = 55
+const latestMigrationVersion = 56
 
 // Budget tables first exist in v35 and are not legacy records in snapshots
 // compared against earlier schemas. Exclude only these explicit new tables;
@@ -68,6 +68,8 @@ func mailConnectionMigrationColumns(table string) []string {
 		return []string{"display_name"}
 	case "mail_sync_run_folders", "mail_sync_cursors", "mail_automation_progress":
 		return []string{"cursor_key_id", "cursor_ciphertext"}
+	case "mail_sync_runs":
+		return []string{"gmail_search_partial"}
 	case "mail_discovered_messages":
 		return []string{"remote_fingerprint"}
 	case "mail_processing_items":

@@ -35,6 +35,7 @@ type Run struct {
 	Since              string     `json:"since"`
 	Before             string     `json:"before"`
 	ErrorCode          string     `json:"error_code"`
+	GmailSearchPartial bool       `json:"gmail_search_partial,omitempty"`
 	MaxMessages        int        `json:"max_messages"`
 	ExaminedCount      int        `json:"examined_count"`
 	AddedCount         int        `json:"added_count"`
@@ -66,16 +67,17 @@ type PageRequest struct {
 	Limit       int    `json:"-"`
 }
 type Page struct {
-	RetryAt        time.Time            `json:"-"`
-	CursorEnvelope secretstore.Envelope `json:"-"`
-	RemoteIDs      []string             `json:"-"`
-	Cursor         string               `json:"-"`
-	Initialized    bool                 `json:"-"`
-	UIDValidity    uint32               `json:"-"`
-	AfterUID       uint32               `json:"-"`
-	UpperUID       uint32               `json:"-"`
-	Done           bool                 `json:"-"`
-	UIDs           []uint32             `json:"-"`
+	GmailSearchPartial bool                 `json:"-"`
+	RetryAt            time.Time            `json:"-"`
+	CursorEnvelope     secretstore.Envelope `json:"-"`
+	RemoteIDs          []string             `json:"-"`
+	Cursor             string               `json:"-"`
+	Initialized        bool                 `json:"-"`
+	UIDValidity        uint32               `json:"-"`
+	AfterUID           uint32               `json:"-"`
+	UpperUID           uint32               `json:"-"`
+	Done               bool                 `json:"-"`
+	UIDs               []uint32             `json:"-"`
 }
 type Work struct {
 	Run        Run                            `json:"-"`

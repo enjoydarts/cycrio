@@ -381,7 +381,7 @@ func (r *MailSyncRepository) Finish(ctx context.Context, l mailsync.Lease, p mai
 			return diagnostics.Wrap(mailsync.ErrUnavailable, e)
 		}
 	}
-	if _, e = tx.Exec(ctx, `UPDATE mail_sync_runs SET state=$2,examined_count=$3,added_count=added_count+$4,completed_folders=$5,discovery_page_count=$6,lease_id=NULL,lease_until=NULL,finished_at=CASE WHEN $2 IN ('completed','limited') THEN clock_timestamp() ELSE NULL END WHERE id=$1`, l.RunID, state, examined, added, completed, pages); e != nil {
+	if _, e = tx.Exec(ctx, `UPDATE mail_sync_runs SET state=$2,examined_count=$3,added_count=added_count+$4,completed_folders=$5,discovery_page_count=$6,gmail_search_partial=gmail_search_partial OR $7,lease_id=NULL,lease_until=NULL,finished_at=CASE WHEN $2 IN ('completed','limited') THEN clock_timestamp() ELSE NULL END WHERE id=$1`, l.RunID, state, examined, added, completed, pages, p.GmailSearchPartial); e != nil {
 		return diagnostics.Wrap(mailsync.ErrUnavailable, e)
 	}
 	if e := tx.Commit(ctx); e != nil {

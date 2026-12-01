@@ -61,6 +61,7 @@ export type MailAutomationState = {
   default_scope: AutomationScope;
   basis: AutomationBasis;
   progress: {
+    gmail_search_partial?: boolean;
     bootstrap_complete: boolean;
     historical_complete: boolean;
     discovered_count: number;
@@ -88,6 +89,7 @@ export type MailAutomationState = {
     folder_count: number;
     completed_folders: number;
     error_code: string;
+    gmail_search_partial?: boolean;
     created_at: string;
     started_at: string | null;
     finished_at: string | null;
@@ -143,6 +145,9 @@ export function parseMailAutomationState(
       policy_version: integer(b.policy_version),
     },
     progress: {
+      ...(p.gmail_search_partial === undefined
+        ? {}
+        : { gmail_search_partial: bool(p.gmail_search_partial) }),
       bootstrap_complete: bool(p.bootstrap_complete),
       historical_complete: bool(p.historical_complete),
       discovered_count: integer(p.discovered_count),
@@ -194,6 +199,9 @@ export function parseMailAutomationState(
           folder_count: integer(r.folder_count),
           completed_folders: integer(r.completed_folders),
           error_code: text(r.error_code, 200, true),
+          ...(r.gmail_search_partial === undefined
+            ? {}
+            : { gmail_search_partial: bool(r.gmail_search_partial) }),
           created_at: timestamp(r.created_at),
           started_at: nullable(r.started_at, timestamp),
           finished_at: nullable(r.finished_at, timestamp),
