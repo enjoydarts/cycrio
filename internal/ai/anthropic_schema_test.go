@@ -69,3 +69,25 @@ func TestAnthropicExtractionSchemaFitsUnionLimit(t *testing.T) {
 		t.Fatal("shared schema was changed")
 	}
 }
+
+func TestOpenRouterClaudeExtractionSchemaFitsUnionLimit(t *testing.T) {
+	const model = "anthropic/claude-haiku-5.5"
+	client := clientReply(t, `{"model":"anthropic/claude-haiku-5.5","choices":[{"message":{"content":"{\"events\":[]}"},"finish_reason":"stop"}]}`, func(req *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		format := obj(body["response_format"])
+		definition := obj(format["json_schema"])
+		if format["type"] != "json_schema" || definition["strict"] != true {
+			t.Fatal("OpenRouter Claude must request strict JSON Schema output")
+		}
+		if count := schemaUnionCount(definition["schema"]); count > 16 {
+			t.Fatalf("OpenRouter Claude request has %d union parameters, maximum 16", count)
+		}
+	})
+	out, err := client.Do(context.Background(), Request{Provider: "openrouter", ModelID: model, ProviderSlug: "google-vertex/global", Key: []byte("synthetic-key"), MaxOutputTokens: 8192, Input: RequestInput{Text: "Synthetic", Instructions: "Return events."}})
+	if err != nil || out.Extraction == nil {
+		t.Fatalf("OpenRouter Claude extraction failed: %v", err)
+	}
+}

@@ -96,6 +96,9 @@ func (c *Client) Do(ctx context.Context, r Request) (Response, error) {
 		if r.MaxOutputTokens < 1 || len(r.ProviderSlug) > 128 || !slugPattern.MatchString(r.ProviderSlug) {
 			return out, &Error{Code: "invalid_request"}
 		}
+		if strings.HasPrefix(r.ModelID, "anthropic/claude-") {
+			schema = anthropicExtractionSchema()
+		}
 		endpoint = "https://openrouter.ai/api/v1/chat/completions"
 		body = map[string]any{"model": r.ModelID, "stream": false, "max_tokens": r.MaxOutputTokens, "messages": []any{map[string]any{"role": "system", "content": r.Input.Instructions}, map[string]any{"role": "user", "content": r.Input.Text}}, "response_format": map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "subscription_events_v1", "strict": true, "schema": schema}}, "provider": map[string]any{"only": []string{r.ProviderSlug}, "order": []string{r.ProviderSlug}, "allow_fallbacks": false, "require_parameters": true, "data_collection": "deny", "zdr": true}}
 	case "openai":
