@@ -1,10 +1,12 @@
 <script lang="ts">
   import AdminCredentials from '../src/lib/AdminCredentials.svelte';
   import GmailEligibility from '../src/lib/GmailEligibility.svelte';
+  import StandardMailPolicy from '../src/lib/StandardMailPolicy.svelte';
   import MailAccounts from '../src/lib/MailAccounts.svelte';
   import { createMailAPI } from '../src/lib/mail-api.ts';
   import { createMailProcessingAPI } from '../src/lib/mail-processing-api.ts';
   import { processingPolicy } from '../src/lib/mail-processing-fixtures.ts';
+  import { routeFixture } from '../src/lib/ai-setup-test-fixtures.ts';
   import { createAPI } from '../src/lib/api.ts';
   import SubscriptionForm from '../src/lib/SubscriptionForm.svelte';
   import PriceResearch from '../src/lib/PriceResearch.svelte';
@@ -147,6 +149,40 @@
     primary_confirmed: true,
     secondary_confirmed: true,
   };
+  let permissionPolicy = $state.raw(
+    processingPolicy({
+      standard_terms: {
+        primary: {
+          id: 'synthetic-terms',
+          version: '1',
+          source_url: 'https://example.test/terms',
+          summary: '一次判定の標準条件',
+          zdr: false,
+          training_permitted: false,
+          fixed_retention_days: null,
+        },
+        secondary_route: routeFixture(),
+        ready: false,
+        blocked_reason: 'route_confirmation_required',
+      },
+    }),
+  );
+  let routeRefreshFailed = $state(false);
+  function refreshPermissionRoute() {
+    if (!routeRefreshFailed) {
+      routeRefreshFailed = true;
+      return;
+    }
+    routeRefreshFailed = false;
+    permissionPolicy = {
+      ...permissionPolicy,
+      standard_terms: {
+        ...permissionPolicy.standard_terms!,
+        ready: true,
+        blocked_reason: '',
+      },
+    };
+  }
   const listMail = async () => [
     mailAccount({ id: initial.id, label: '合成接続', state: 'ready' }),
   ];
@@ -333,6 +369,24 @@
         policy={gmailPolicy}
         profileID={initial.id}
         onDirty={() => {}}
+      />
+    </LibraryPanel>
+  </main>
+{:else if mode === 'mail-permission-refresh'}
+  <main class="setup-ui library-page">
+    <LibraryPanel>
+      <StandardMailPolicy
+        state={permissionPolicy}
+        busy={false}
+        save={async () => true}
+        saveCustom={async () => true}
+        routeRefresh={{
+          available: true,
+          loading: false,
+          failed: routeRefreshFailed,
+          disabled: false,
+          run: refreshPermissionRoute,
+        }}
       />
     </LibraryPanel>
   </main>

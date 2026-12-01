@@ -16,6 +16,7 @@ export type StandardConsent = {
 export type StandardReview = {
   draft: RevisionDraft<StandardConsent>;
   scope: string;
+  pendingRouteContext: string | null;
   conflict: boolean;
 };
 export function editStandardConsent(
@@ -45,20 +46,29 @@ export function editStandardConsent(
       : {}),
   };
 }
+const consentContext = (state: PolicyState) => [
+  state.runtime_version,
+  state.profile?.id,
+  state.policy?.version ?? 0,
+  state.policy?.full_email_allowed ?? false,
+];
 const scope = (state: PolicyState) =>
-  JSON.stringify([
-    state.runtime_version,
-    state.profile?.id,
-    state.policy?.version ?? 0,
-    state.policy?.full_email_allowed ?? false,
-    state.standard_terms,
-  ]);
+  JSON.stringify([...consentContext(state), state.standard_terms]);
+const routeReviewContext = (state: PolicyState) =>
+  state.profile?.secondary.provider === 'openrouter' && state.standard_terms
+    ? JSON.stringify([...consentContext(state), state.standard_terms.primary])
+    : null;
+const pendingRouteContext = (state: PolicyState) =>
+  state.standard_terms?.blocked_reason === 'route_confirmation_required'
+    ? routeReviewContext(state)
+    : null;
 export function createStandardReview(state: PolicyState): StandardReview {
   const custom = state.policy?.standard_proof?.primary_mode === 'custom';
   const secondaryCustom =
     state.policy?.standard_proof?.secondary_mode === 'custom';
   return {
     scope: scope(state),
+    pendingRouteContext: pendingRouteContext(state),
     conflict: false,
     draft: createRevisionDraft(state.policy?.version ?? 0, {
       full_email_allowed: state.policy?.full_email_allowed ?? false,
@@ -127,7 +137,8 @@ export function reconcileStandardReview(
   state: PolicyState,
 ): StandardReview {
   if (!review) return createStandardReview(state);
-  if (review.scope === scope(state)) return review;
+  const nextScope = scope(state);
+  if (review.scope === nextScope) return review;
   const value = review.draft.values;
   if (
     !review.draft.dirty &&
@@ -135,6 +146,23 @@ export function reconcileStandardReview(
     !value.secondary_confirmed
   )
     return createStandardReview(state);
+  // A metadata refresh can finish a pending route check without invalidating
+  // an independent primary review. A changed profile, policy or primary term
+  // still requires a new review, as does replacing a confirmed route proof.
+  if (
+    !review.conflict &&
+    review.pendingRouteContext !== null &&
+    review.pendingRouteContext === routeReviewContext(state) &&
+    (state.standard_terms?.ready || pendingRouteContext(state) !== null) &&
+    value.secondary_mode === 'standard' &&
+    !value.secondary_confirmed
+  ) {
+    return {
+      ...review,
+      scope: nextScope,
+      pendingRouteContext: pendingRouteContext(state),
+    };
+  }
   if (review.conflict && !value.primary_confirmed && !value.secondary_confirmed)
     return review;
   return {

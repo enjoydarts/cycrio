@@ -172,9 +172,8 @@
 >
   <h3 id="gmail-eligibility-title">Gmail 由来データの送信先の適格性</h3>
   <p>
-    Gmail の外部 AI 解析には、一次の TypeSafe Jev と二次の OpenRouter
-    固定配信先について、Google
-    の利用条件、保持・削除、学習や目的外利用の制限を確認してください。
+    Gmail の取り込み・解析を開始する前に、TypeSafe と OpenRouter
+    に本文を送れる条件を確認して記録します。メール連携の接続確認とラベル選択は先に進められます。
   </p>
   {#if error}<p role="alert" class="setup-feedback error">{error}</p>{/if}
   {#if success}<p role="status" class="setup-feedback">{success}</p>{/if}
@@ -193,8 +192,8 @@
       >
     </p>
     {#if !status.route_compatible}<p>
-        一次に TypeSafe Jev、二次に検証済みの OpenRouter ZDR
-        配信先を固定した実行設定を有効化してください。
+        「1 モデル・料金」で一次を Jev 1.14、二次を OpenRouter の確認済み ZDR
+        配信先に設定し、「2 接続確認」で有効化してください。
       </p>
     {:else if !policy?.enabled}<p>
         上のメール本文の送信許可を先に保存してください。
@@ -217,7 +216,8 @@
             required
             disabled={busy}
             spellcheck="false"
-          /></label
+          /><small>TypeSafe の Settings → Organization に表示される ID</small
+          ></label
         >
         <label
           >確認の有効期限（日本時間）<input
@@ -225,7 +225,7 @@
             name="expires_at"
             required
             disabled={busy}
-          /></label
+          /><small>確認した条件を見直す日と時刻</small></label
         >
         <label
           >TypeSafe の確認根拠 ID<input
@@ -235,7 +235,9 @@
             required
             disabled={busy}
             spellcheck="false"
-          /></label
+          /><small
+            >組織の ZDR 適用と保持条件を確認したチケット番号や記録の ID</small
+          ></label
         >
         <label
           >OpenRouter の確認根拠 ID<input
@@ -245,10 +247,11 @@
             required
             disabled={busy}
             spellcheck="false"
-          /></label
+          /><small
+            >選んだ配信先の ZDR と保持条件を確認したチケット番号や記録の ID</small
+          ></label
         >
       </div>
-      <p class="muted">確認根拠には参照番号だけを入力してください。</p>
       <label class="check"
         ><input
           type="checkbox"

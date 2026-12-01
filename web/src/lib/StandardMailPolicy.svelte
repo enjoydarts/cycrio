@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from './Button.svelte';
+  import ActionLink from './ActionLink.svelte';
   import ActionGroup from './ActionGroup.svelte';
   import { onDestroy } from 'svelte';
   import type {
@@ -22,6 +23,8 @@
     reloadRequired = false,
     save,
     saveCustom,
+    reloadConditions,
+    routeRefresh,
     onDirty = () => {},
   }: {
     state: PolicyState | null;
@@ -29,6 +32,14 @@
     reloadRequired?: boolean;
     save: (input: StandardPolicyInput) => Promise<boolean>;
     saveCustom: (input: PolicyInput) => Promise<boolean>;
+    reloadConditions?: () => void;
+    routeRefresh?: {
+      available: boolean | null;
+      loading: boolean;
+      failed: boolean;
+      disabled: boolean;
+      run: () => void;
+    };
     onDirty?: (dirty: boolean) => void;
   } = $props();
   let review = $state<StandardReview | null>(null),
@@ -44,6 +55,11 @@
   const terms = $derived(policyState?.standard_terms),
     route = $derived(terms?.secondary_route);
   const customSecondary = $derived(form?.values.secondary_mode === 'custom');
+  const routeNeedsCheck = $derived(
+    policyState?.profile?.secondary.provider === 'openrouter' &&
+      !customSecondary &&
+      !terms?.ready,
+  );
   const proofCurrent = $derived(
     !!policyState?.policy?.standard_proof &&
       (policyState.policy.standard_proof.primary_mode !== 'standard' ||
@@ -144,12 +160,17 @@
       </p>{/if}
     {#if !policyState.profile}<p class="setup-feedback">
         先に AI の接続テストと有効化を行ってください。
-      </p>{:else if reloadRequired || !terms}<p
-        class="setup-feedback"
-        role="status"
-      >
-        新しく許可する前に、最新の送信条件を読み直してください。
-      </p>{:else if alreadyPermitted && !reviewing}<p>
+      </p>{:else if reloadRequired || !terms}<div class="setup-feedback">
+        <p role="status">送信条件を読み直すと、本文の送信許可へ進めます。</p>
+        {#if reloadConditions}
+          <Button
+            wrap
+            type="button"
+            disabled={busy || routeRefresh?.disabled}
+            onclick={reloadConditions}>送信条件を読み直す</Button
+          >
+        {/if}
+      </div>{:else if alreadyPermitted && !reviewing}<p>
         現在の有効版について、確認した条件で本文送信を許可しています。解析画面で送信条件を確認して開始できます。
       </p>
       <Button
@@ -299,9 +320,9 @@
                 標準条件はアカウント固有の無保持契約を保証しません。個別契約がある場合は、その条件を選択して入力してください。
               </p>
             {:else if route}<p>
-                <strong>{route.provider_name}</strong> · {terms?.ready
-                  ? '現在の有効版と照合した ZDR 配信先'
-                  : '最新の適合状態の確認が必要です'}
+                配信先 <strong>{route.provider_name}</strong>
+                {#if terms.ready}
+                  · 確認済み ZDR{/if}
               </p>
               <p>
                 本文を保持しない経路を必須にし、データ収集を拒否して別配信先への切り替えを禁止します。
@@ -313,13 +334,53 @@
                 href={route.source_url}
                 target="_blank"
                 rel="noopener noreferrer">OpenRouter の配信先情報を確認</a
+              >{/if}
+            {#if routeNeedsCheck}<div
+                class="setup-route"
+                id="secondary-route-help"
               >
-            {:else}<p>
-                現在の有効版と一致する配信先を確認できません。無料の配信先情報を更新してください。
-              </p>{/if}
+                {#if routeRefresh?.loading}
+                  <p role="status">OpenRouter の配信先情報を更新しています。</p>
+                {:else if routeRefresh?.failed}
+                  <p role="alert">
+                    配信先情報を更新できませんでした。もう一度更新してください。
+                  </p>
+                {:else if routeRefresh?.available === false}
+                  <p>配信先情報の確認には OpenRouter の API キーが必要です。</p>
+                {:else if routeRefresh?.available === null}
+                  <p>配信先の状態を読み直してください。</p>
+                {:else}
+                  <p>
+                    この欄をチェックするには、OpenRouter
+                    の配信先情報を更新してください。
+                  </p>
+                {/if}
+                {#if routeRefresh?.available}
+                  <Button
+                    wrap
+                    type="button"
+                    disabled={routeRefresh.disabled || routeRefresh.loading}
+                    onclick={routeRefresh.run}>配信先情報を無料で更新</Button
+                  >
+                {:else if routeRefresh?.available === false}
+                  <ActionLink wrap href="/settings/credentials"
+                    >OpenRouter の API キーを確認</ActionLink
+                  >
+                {:else if reloadConditions}
+                  <Button
+                    wrap
+                    type="button"
+                    disabled={busy || routeRefresh?.disabled}
+                    onclick={reloadConditions}>配信先の状態を読み直す</Button
+                  >
+                {/if}
+              </div>{/if}
             <label class="check"
               ><input
                 type="checkbox"
+                aria-describedby={routeNeedsCheck
+                  ? 'secondary-route-help'
+                  : undefined}
                 checked={form.values.secondary_confirmed}
                 disabled={busy ||
                   conflict ||
@@ -330,9 +391,6 @@
             >
           </article>
         </div>
-        {#if !customSecondary && !terms?.ready}<p class="setup-feedback">
-            新しい許可を保存するために、現在の有効版に対応する最新の配信先情報が必要です。すでに保存した許可が配信先情報の取得時刻だけで停止することはありません。
-          </p>{/if}
         <p class="muted">
           同意はこの操作で新しく確認します。過去のチェック状態は引き継ぎません。料金が不明でも、条件を確認して許可できます。
         </p>

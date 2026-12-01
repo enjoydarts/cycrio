@@ -43,6 +43,34 @@ test('automatic initial metadata adoption keeps untouched fresh confirmations of
   assert.equal(next.draft.values.secondary_confirmed, false);
   assert.equal(next.scope, createStandardReview(latest).scope);
 });
+test('refreshing an unconfirmed OpenRouter route retains the primary review and uses the new route proof', () => {
+  const initial = state();
+  const review = createStandardReview(initial);
+  review.draft.dirty = true;
+  review.draft.values.full_email_allowed = true;
+  review.draft.values.primary_confirmed = true;
+  const refreshedRoute = routeFixture();
+  const latest: PolicyState = {
+    ...initial,
+    standard_terms: {
+      ...initial.standard_terms,
+      secondary_route: refreshedRoute,
+      ready: true,
+      blocked_reason: '',
+    },
+  };
+
+  const next = reconcileStandardReview(review, latest);
+  assert.equal(next.conflict, false);
+  assert.equal(next.draft.values.primary_confirmed, true);
+  assert.equal(next.draft.values.secondary_confirmed, false);
+  assert.equal(consent.standardConsentInput(next, latest), null);
+  next.draft.values.secondary_confirmed = true;
+  assert.equal(
+    consent.standardConsentInput(next, latest)?.secondary_route_id,
+    refreshedRoute.id,
+  );
+});
 test('same verified auth reload preserves dirty text, confirmation, and original baseline; changed terms require fresh review', () => {
   const initial = state();
   let draft = createStandardReview(initial);

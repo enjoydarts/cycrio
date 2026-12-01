@@ -250,7 +250,7 @@
     confirmed = false;
     typesafeConfirmed = false;
     await controller?.activate();
-    if (controller?.state().runtime?.active_ready) pane = 'permission';
+    if (controller?.state().runtime?.active_ready) show('permission');
   }
   function show(value: SetupStage) {
     if (locked || priceDirty) return;
@@ -260,10 +260,17 @@
       !window.confirm('保存していない Gmail の適格性確認を破棄しますか？')
     )
       return;
+    const enteringPermission = pane !== value && value === 'permission';
     pane = value;
     operationOpen = false;
     confirmed = false;
     typesafeConfirmed = false;
+    if (
+      enteringPermission &&
+      view.policy?.standard_terms?.blocked_reason ===
+        'route_confirmation_required'
+    )
+      void controller?.refreshRoutes();
   }
 </script>
 
@@ -356,7 +363,10 @@
     </div>
     {#if view.status !== 'denied' && view.status !== 'disposed'}
       <div class="setup-notices">
-        {#if view.routeError}<div class="setup-feedback" role="alert">
+        {#if view.routeError && (pane !== 'permission' || !view.policy)}<div
+            class="setup-feedback"
+            role="alert"
+          >
             <p>
               配信先情報をまとめて確認できませんでした。最新の状態を読み直してください。
             </p>
@@ -800,6 +810,14 @@
               reloadRequired={view.policyReloadRequired}
               save={(input) => controller!.saveStandard(input)}
               saveCustom={(input) => controller!.saveCustom(input)}
+              reloadConditions={() => controller?.refresh()}
+              routeRefresh={{
+                available: view.routes?.key_available ?? null,
+                loading: view.routeLoading,
+                failed: view.routeError,
+                disabled: locked,
+                run: () => controller?.refreshRoutes(),
+              }}
               onDirty={(value) => (consentDirty = value)}
             />
             {#if pane === 'permission'}
@@ -811,26 +829,6 @@
                 profileID={view.policy.profile?.id ?? ''}
                 onDirty={(value) => (gmailEligibilityDirty = value)}
               />
-            {/if}
-            {#if view.policyReloadRequired || (!view.policy.standard_terms && view.policy.profile?.secondary.provider === 'openrouter') || (view.policy.standard_terms && !view.policy.standard_terms.ready && view.policy.profile?.secondary.provider === 'openrouter')}
-              <ActionGroup spacing="before">
-                {#if view.policyReloadRequired || (!view.policy.standard_terms && view.policy.profile?.secondary.provider === 'openrouter')}<Button
-                    wrap
-                    type="button"
-                    disabled={locked}
-                    onclick={() => controller?.refresh()}
-                    >送信条件を読み直す</Button
-                  >{/if}
-                {#if view.policy?.standard_terms && !view.policy.standard_terms.ready && view.policy.profile?.secondary.provider === 'openrouter'}<Button
-                    wrap
-                    type="button"
-                    disabled={locked ||
-                      view.routeLoading ||
-                      !view.routes?.key_available}
-                    onclick={() => controller?.refreshRoutes()}
-                    >送信条件の配信先情報を無料で更新</Button
-                  >{/if}
-              </ActionGroup>
             {/if}
           </div>{/if}
       </div>

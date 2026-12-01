@@ -254,6 +254,41 @@ try {
       "document.body.innerText.includes('Gmail の適格性確認を取り消しました')",
     );
     await layout();
+    await visit('mail-permission-refresh', width);
+    const primaryCheck = field('一次判定の保持・学習利用条件を確認しました');
+    const secondaryCheck = field('二次処理の配信先と保持条件を確認しました');
+    const refreshPermission = button('配信先情報を無料で更新');
+    await wait(`${secondaryCheck} !== null`);
+    assert.equal(await js(`return ${secondaryCheck}.disabled`), true);
+    assert.equal(
+      await js(
+        `return ${secondaryCheck}.closest('article').contains(${refreshPermission})`,
+      ),
+      true,
+      'The free update must be next to the blocked confirmation',
+    );
+    await click(field('本文全体の送信を許可する'));
+    await click(primaryCheck);
+    await click(refreshPermission);
+    await wait(
+      "document.body.innerText.includes('配信先情報を更新できませんでした')",
+    );
+    assert.equal(await js(`return ${secondaryCheck}.disabled`), true);
+    await click(refreshPermission);
+    await wait(`!${secondaryCheck}.disabled`);
+    assert.equal(await js(`return ${primaryCheck}.checked`), true);
+    assert.equal(await js(`return ${secondaryCheck}.checked`), false);
+    await click(secondaryCheck);
+    await click(button('確認した条件で本文送信を許可'));
+    await wait(
+      "document.body.innerText.includes('確認した条件で送信許可を保存しました')",
+    );
+    await layout();
+    results.push({
+      width,
+      scenario: 'mail-permission-refresh',
+      status: 'pass',
+    });
     await visit('mail-frankly', width);
     await wait(button('＋ メールを接続') + '!==undefined');
     await click(button('＋ メールを接続'));
