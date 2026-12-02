@@ -8,6 +8,7 @@
     mail: '接続したメールの確認・変更',
     notifications: 'アプリ内・メール・Push通知と端末の設定',
     appearance: 'ライト・ダーク・端末の設定に合わせる',
+    'api-tokens': '外部ツールで請求予定を取得するためのトークン管理',
     ai: 'モデルの選択、接続テストと本文の送信許可',
     credentials: 'AI・メールサービスの認証情報',
     integrations: 'アプリからのメール送信と外部イベント',
@@ -22,12 +23,12 @@
     eyebrow="PREFERENCES"
     description="変更したい項目を選んでください。"
   />
-  {#each settingsNavigationGroups(session.user?.role ?? 'user') as group}
+  {#each settingsNavigationGroups(session.user?.role ?? 'user') as group (group.id)}
     <section class="settings-group" aria-labelledby={'settings-' + group.id}>
       <h2 id={'settings-' + group.id}>{group.title}</h2>
       <LibraryPanel
         ><div class="settings-list">
-          {#each group.items as item}<a href={'/settings/' + item.id}
+          {#each group.items as item (item.id)}<a href={'/settings/' + item.id}
               ><span
                 ><strong>{item.title}</strong><small
                   >{descriptions[item.id]}</small

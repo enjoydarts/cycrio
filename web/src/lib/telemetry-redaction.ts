@@ -2,7 +2,7 @@ const redacted = '[redacted]';
 const emailPattern =
   /[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@(?:[\p{L}\p{N}-]+\.)+[\p{L}][\p{L}\p{N}-]*/giu;
 const secretPattern =
-  /\b(?:sk[-_][A-Za-z0-9_-]{8,}|ph[cxs]_[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{20,}|re_[A-Za-z0-9_-]{16,}|whsec_[A-Za-z0-9_-]{8,}|ya29\.[A-Za-z0-9._-]{8,}|GOCSPX-[A-Za-z0-9_-]{8,}|user_[A-Za-z0-9_-]{12,})\b/g;
+  /\b(?:sk[-_][A-Za-z0-9_-]{8,}|ph[cxs]_[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}|cycrio_pat_[A-Za-z0-9_-]{43}|xox[baprs]-[A-Za-z0-9-]{8,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{20,}|re_[A-Za-z0-9_-]{16,}|whsec_[A-Za-z0-9_-]{8,}|ya29\.[A-Za-z0-9._-]{8,}|GOCSPX-[A-Za-z0-9_-]{8,}|user_[A-Za-z0-9_-]{12,})\b/g;
 const jwtPattern = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
 const sensitiveField =
   /\b(?:authorization|proxy-authorization|cookie|set-cookie|password|secret|token|api[-_ ]?key|x-api-key|access[-_ ]?token|refresh[-_ ]?token|id[-_ ]?token|client[-_ ]?secret|app[-_ ]?password|login|username|user[-_ ]?name|user|email|body|request[-_]body|response[-_]body|subject|from|to|cc|bcc|sender|recipient|recipients|payload|prompt|content|input|headers|analysis[-_]result|parsed[-_]result)["']?\s*[:=]\s*/gi;

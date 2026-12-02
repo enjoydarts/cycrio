@@ -8,10 +8,10 @@ import {
 test('ordinary owners see personal settings including account, administrators retain every separate setting URL', () => {
   assert.deepEqual(
     availableSettings('user').map((section) => section.id),
-    ['mail', 'notifications', 'appearance', 'account'],
+    ['mail', 'notifications', 'appearance', 'account', 'api-tokens'],
   );
-  assert.equal(availableSettings('platform_admin').length, 12);
-  assert.equal(new Set(settingsSections.map((section) => section.id)).size, 12);
+  assert.equal(availableSettings('platform_admin').length, 13);
+  assert.equal(new Set(settingsSections.map((section) => section.id)).size, 13);
 });
 test('direct administrator routes deny owners and unknown sections are unavailable', () => {
   for (const section of settingsSections) {

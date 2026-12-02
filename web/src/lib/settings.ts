@@ -4,6 +4,7 @@ export const settingsSections = [
   { id: 'notifications', title: '通知', admin: false },
   { id: 'appearance', title: '表示', admin: false },
   { id: 'account', title: 'アカウント', admin: false },
+  { id: 'api-tokens', title: 'API トークン', admin: false },
   { id: 'ai', title: 'AI の準備・送信許可', admin: true },
   { id: 'ai-models', title: 'AI モデル', admin: true, aliasFor: 'ai' },
   { id: 'ai-runtime', title: 'AI 実行・接続', admin: true, aliasFor: 'ai' },

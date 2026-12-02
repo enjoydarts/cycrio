@@ -80,6 +80,12 @@ func NewHandler(config bootstrap.Config, verifier auth.Verifier, lookup Principa
 	registerUserErasure(mux, settings.erasure, config, verifier)
 	registerOverview(mux, settings.overview, protect)
 	registerReports(mux, settings.reports, protect)
+	registerAPITokens(mux, settings.apiTokens, protect)
+	webOrigin := ""
+	if len(config.AllowedOrigins) > 0 {
+		webOrigin = config.AllowedOrigins[0]
+	}
+	registerExternalUpcoming(mux, settings.apiTokens, settings.upcomingPayments, webOrigin)
 	registerNotifications(mux, settings.notifications, protect)
 	registerPushNotifications(mux, settings.push, settings.pushSender, protect)
 	registerExchangeRates(mux, settings.exchangeRates, protect)

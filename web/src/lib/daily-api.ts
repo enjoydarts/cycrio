@@ -79,6 +79,7 @@ export function createDailyRequest(base: string, fetcher: typeof fetch) {
     signal?: AbortSignal,
     method = 'GET',
     body?: object,
+    expectedStatus?: number,
   ): Promise<unknown> => {
     try {
       const bearer = await token();
@@ -106,6 +107,9 @@ export function createDailyRequest(base: string, fetcher: typeof fetch) {
         };
         throw new ApiError(codes[response.status] ?? 'dependency_unavailable');
       }
+      if (expectedStatus !== undefined && response.status !== expectedStatus)
+        return invalid();
+      if (expectedStatus === 204) return null;
       return await response.json();
     } catch (error) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');

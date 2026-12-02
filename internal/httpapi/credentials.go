@@ -21,30 +21,32 @@ type CredentialService interface {
 }
 
 type handlerOptions struct {
-	telemetry       Telemetry
-	erasure         UserErasureService
-	exchangeRates   ExchangeRatesService
-	reports         ReportsService
-	overview        OverviewService
-	integrations    IntegrationService
-	credentials     CredentialService
-	catalog         ModelCatalogService
-	priceResearch   PriceResearchService
-	runtime         AIRuntimeService
-	budgets         AIBudgetService
-	routes          AIRoutesService
-	mail            MailAccountService
-	mailOAuth       MailOAuthService
-	mailSync        MailSyncService
-	mailProcessing  MailProcessingService
-	mailAutomation  MailAutomationService
-	subscriptions   SubscriptionService
-	analysisFeed    AnalysisFeedService
-	billing         BillingService
-	billingSchedule BillingScheduleService
-	notifications   NotificationService
-	push            PushNotificationService
-	pushSender      pushnotifications.Sender
+	telemetry        Telemetry
+	erasure          UserErasureService
+	exchangeRates    ExchangeRatesService
+	reports          ReportsService
+	apiTokens        APITokenService
+	upcomingPayments UpcomingPaymentsService
+	overview         OverviewService
+	integrations     IntegrationService
+	credentials      CredentialService
+	catalog          ModelCatalogService
+	priceResearch    PriceResearchService
+	runtime          AIRuntimeService
+	budgets          AIBudgetService
+	routes           AIRoutesService
+	mail             MailAccountService
+	mailOAuth        MailOAuthService
+	mailSync         MailSyncService
+	mailProcessing   MailProcessingService
+	mailAutomation   MailAutomationService
+	subscriptions    SubscriptionService
+	analysisFeed     AnalysisFeedService
+	billing          BillingService
+	billingSchedule  BillingScheduleService
+	notifications    NotificationService
+	push             PushNotificationService
+	pushSender       pushnotifications.Sender
 }
 type Option func(*handlerOptions)
 

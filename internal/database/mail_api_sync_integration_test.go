@@ -411,14 +411,12 @@ func TestGmailSearchPartialMigrationAllowsExplicitResumeWithSavedScope(t *testin
 	pool := f.runtime.pool
 	p := automationMigrationProvider(t, pool)
 	results, err := p.DownTo(ctx, 55)
-	if err != nil || len(results) != 1 || results[0].Direction != "down" || results[0].Source.Version != 56 {
-		t.Fatalf("could not restore the previous schema: %v, %v", results, err)
-	}
+	assertMigrationRange(t, results, err, latestMigrationVersion, 56)
 	if _, err = pool.Exec(ctx, `UPDATE mail_automations SET state='needs_confirmation',reason='gmail_mcp_content_omitted' WHERE id=$1`, original.ID); err != nil {
 		t.Fatal(err)
 	}
 	results, err = p.Up(ctx)
-	assertMigrationRange(t, results, err, 56, 56)
+	assertMigrationRange(t, results, err, 56, latestMigrationVersion)
 	stopped, err := automation.Read(ctx, f.owner, f.account)
 	if err != nil || stopped.State != "stopped" || !stopped.Ready || stopped.Generation != original.Generation ||
 		stopped.Scope == nil || *stopped.Scope != *original.Scope {

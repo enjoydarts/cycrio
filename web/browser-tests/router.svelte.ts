@@ -1,6 +1,9 @@
 import { onDestroy } from 'svelte';
 const mode = new URL(location.href).searchParams.get('mode') ?? '';
-export const page = $state({ url: new URL('/subscriptions', location.origin) });
+export const page = $state({
+  url: new URL('/subscriptions', location.origin),
+  params: { section: mode.startsWith('api-tokens') ? 'api-tokens' : '' },
+});
 type Navigation = { cancel: () => void; to: { url: URL } };
 const guards = new Set<(navigation: Navigation) => void>();
 export function beforeNavigate(guard: (navigation: Navigation) => void) {

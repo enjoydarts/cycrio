@@ -105,6 +105,13 @@ func TestScrubTextPreservesTechnicalMessage(t *testing.T) {
 	}
 }
 
+func TestScrubTextRemovesCycrioAPITokens(t *testing.T) {
+	secret := "cycrio_pat_" + strings.Repeat("A", 43)
+	if got := ScrubText("HTTP exception with " + secret); got != "HTTP exception with [redacted]" {
+		t.Fatalf("API token was not redacted")
+	}
+}
+
 type badUnwrap struct{}
 
 func (badUnwrap) Error() string { return "technical error" }

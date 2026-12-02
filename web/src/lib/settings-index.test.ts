@@ -39,6 +39,7 @@ test('settings is a single purpose index without duplicated readiness panels or 
     'mail',
     'appearance',
     'account',
+    'api-tokens',
     'ai',
     'credentials',
     'integrations',
@@ -67,6 +68,7 @@ test('personal settings index never offers administrator destinations', async ()
   assert.match(html, /href="\/settings\/appearance"/);
   assert.match(html, /href="\/settings\/account"/);
   assert.match(html, /href="\/settings\/notifications"/);
+  assert.match(html, /href="\/settings\/api-tokens"/);
   assert.doesNotMatch(
     html,
     /href="\/settings\/(ai|credentials|integrations|catalog|usage)"/,

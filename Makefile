@@ -22,9 +22,14 @@ check:
 	$(COMPOSE) run --rm --no-deps api go test ./...
 	$(COMPOSE) run --rm --no-deps api go vet ./...
 	$(COMPOSE) run --rm --no-deps web npm test
+	$(COMPOSE) run --rm --no-deps -v ./internal/servicelogos:/logo-catalog:ro web node scripts/generate-service-logos.mjs --check-go-index /logo-catalog/index.generated.json
 	$(COMPOSE) run --rm --no-deps web npm run check
 	$(COMPOSE) run --rm --no-deps web npm run lint
 	$(COMPOSE) run --rm --no-deps web npm run build
+
+.PHONY: generate-service-logo-index
+generate-service-logo-index:
+	$(COMPOSE) run --rm --no-deps -v ./internal/servicelogos:/logo-catalog web node scripts/generate-service-logos.mjs --write-go-index /logo-catalog/index.generated.json
 
 .PHONY: test-web-browser
 test-web-browser:

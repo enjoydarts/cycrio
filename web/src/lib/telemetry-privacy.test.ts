@@ -123,6 +123,14 @@ test('OAuth, application-password, webhook and provider credential vectors are m
   }
 });
 
+test('personal API tokens are scrubbed without a field label', () => {
+  const token = `cycrio_pat_${'A'.repeat(43)}`;
+  assert.ok(
+    scrubText(`Connect failed for ${token}`) ===
+      'Connect failed for [redacted]',
+  );
+});
+
 test('recognizable mail header blocks include the message body in redaction', () => {
   const result = scrubText(
     'Mail parse failed\nSubject: invoice\nFrom: person@example.test\nTo: receiver@example.test\n\nDear John Doe,\nyour subscription costs 99 USD.',

@@ -1,0 +1,84 @@
+[
+  { "name": "Netflix", "path": "/service-logos/netflix.svg" },
+  { "name": "﻿ ＳＰＯＴＩＦＹ Family　", "path": "/service-logos/spotify.svg" },
+  { "name": "チャットＧＰＴ", "path": "/brand/services/openai.ico" },
+  { "name": "radiko ダブルプラン", "path": "/brand/services/radiko.ico" },
+  { "name": "アドレス 年額プラン", "path": "/brand/services/address.png" },
+  {
+    "name": "Google One 2 TB Annual Plan",
+    "path": "/brand/services/googleone.png"
+  },
+  { "name": "Spotify Student Monthly", "path": "/service-logos/spotify.svg" },
+  {
+    "name": "BOOK☆WALKER 読み放題 MAXコース",
+    "path": "/brand/services/bookwalker.png"
+  },
+  {
+    "name": "HTTPS://WWW.NETFLIX.COM:443/account",
+    "path": "/service-logos/netflix.svg"
+  },
+  {
+    "name": "https://ｍｕｓｉｃ.youtube.com/watch",
+    "path": "/service-logos/youtubemusic.svg"
+  },
+  { "name": "https://last.fm/account", "path": "/service-logos/lastdotfm.svg" },
+  { "name": "Chess.com", "path": "/service-logos/chessdotcom.svg" },
+  {
+    "name": "https://www.amazon.co.jp/PRIMEVIDEO/plan",
+    "path": "/brand/services/amazonprimevideo.ico"
+  },
+  {
+    "name": "amazon.co.jp/?tag=/music",
+    "path": "/brand/services/amazonprime.ico"
+  },
+  {
+    "name": "https://amazon.co.jp/%6dusic",
+    "path": "/brand/services/amazonprime.ico"
+  },
+  {
+    "name": "https://amazon.co.jp/gift/../music",
+    "path": "/brand/services/amazonmusic.png"
+  },
+  {
+    "name": "https://amazon.co.jp/gift/.%2E/music/%2E",
+    "path": "/brand/services/amazonmusic.png"
+  },
+  {
+    "name": "https://www.spaceship.com/en-GB/business-email/",
+    "path": "/brand/services/spacemail.png"
+  },
+  {
+    "name": "https://help.kagi.com/kagi/mail",
+    "path": "/brand/services/kagimail.svg"
+  },
+  {
+    "name": "https://www.iij.ad.jp/biz/iijmobile-dk/",
+    "path": "/brand/services/iijmobile.ico"
+  },
+  {
+    "name": "Example Channel （ ＹｏｕＴｕｂｅ ）",
+    "path": "/service-logos/youtube.svg"
+  },
+  {
+    "name": "推しドラ－ホロライブExample",
+    "path": "/brand/services/yahoonavi.png"
+  },
+  { "name": "", "path": null },
+  { "name": "______", "path": null },
+  { "name": "Unknown Subscription", "path": null },
+  { "name": "Netflix Consulting", "path": null },
+  { "name": "楽天 月額", "path": null },
+  { "name": "Spring", "path": null },
+  { "name": "https://canva.com/", "path": null },
+  { "name": "https://netflix.com.evil.example", "path": null },
+  { "name": "https://evil@netflix.com/", "path": null },
+  { "name": "https://netflix.com:8443/account", "path": null },
+  { "name": "https://www.iij.ad.jp/biz/iijmobile-fake/", "path": null },
+  {
+    "name": "https://netflix.com/ (YouTube)",
+    "path": "/service-logos/netflix.svg"
+  },
+  { "name": "javascript:alert(1) (YouTube)", "path": null },
+  { "name": "//evil.example/logo.svg", "path": null },
+  { "name": "/service-logos/unknown.svg", "path": null }
+]

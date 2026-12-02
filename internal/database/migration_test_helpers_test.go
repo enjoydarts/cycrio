@@ -8,14 +8,14 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-const latestMigrationVersion = 56
+const latestMigrationVersion = 57
 
 // Budget tables first exist in v35 and are not legacy records in snapshots
 // compared against earlier schemas. Exclude only these explicit new tables;
 // empty legacy tables must remain covered by the record comparisons.
 func preBudgetMigrationTable(table string) bool {
 	switch table {
-	case "gmail_ai_eligibility", "gmail_ai_eligibility_audit", "gmail_mcp_account_bindings", "gmail_mcp_project_usage", "gmail_mcp_owner_usage", "typesafe_provider_holds":
+	case "api_tokens", "gmail_ai_eligibility", "gmail_ai_eligibility_audit", "gmail_mcp_account_bindings", "gmail_mcp_project_usage", "gmail_mcp_owner_usage", "typesafe_provider_holds":
 		return false
 	case "notification_review_pending", "notification_review_state", "notification_review_runs", "notification_review_seen", "notification_review_sources", "healthchecks_ping_schedule", "push_devices", "push_device_challenges", "push_device_requests", "notification_push_targets":
 		return false

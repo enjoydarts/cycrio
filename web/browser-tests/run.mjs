@@ -125,6 +125,80 @@ async function visit(mode, width) {
     'window.browserTest!==undefined && document.querySelector("main,dialog")!==null',
   );
 }
+async function apiTokenProbe(width) {
+  const open = button('トークンを発行');
+  const submit = 'document.querySelector("dialog[open] button[type=submit]")';
+  const dialog = 'document.querySelector("dialog[open]")';
+  const secretInput = `${dialog}?.querySelector('input[readonly],textarea[readonly]')`;
+  const secretSelector = `document.querySelector('input[readonly],textarea[readonly]')`;
+  const methods = 'return window.browserTest.requests.map(r=>r.method)';
+  const start = async (mode) => {
+    await visit(mode, width);
+    assert.equal(
+      await js('return document.querySelector("h1")?.textContent'),
+      'API トークン',
+    );
+    await wait(`${open} && !${open}.disabled`);
+    await click(open);
+    await wait(`${dialog} !== null`);
+    assert.equal(await js(`return ${submit}.disabled`), true);
+    await input(field('トークン名'), ' 家計ダッシュボード ');
+    await click(submit);
+  };
+
+  await start('api-tokens');
+  await wait(`${secretInput}?.value.startsWith('cycrio_pat_')`);
+  assert.equal(await js('return location.href.includes("cycrio_pat_")'), false);
+  assert.equal(
+    await js(
+      'return JSON.stringify([localStorage,sessionStorage]).includes("cycrio_pat_")',
+    ),
+    false,
+  );
+  await click(button('コピー'));
+  await wait('document.body.innerText.includes("コピーしました")');
+  await layout();
+  await click(button('完了'));
+  await wait(`${dialog} === null && ${secretSelector} === null`);
+  await wait('document.body.innerText.includes("家計ダッシュボード")');
+  await click(button('失効する'));
+  await wait(`${dialog}?.innerText.includes('家計ダッシュボード')`);
+  await click(button('キャンセル'));
+  await wait(`${dialog} === null`);
+  assert.deepEqual(await js(methods), ['GET', 'POST']);
+  await click(button('失効する'));
+  await click('document.querySelector("dialog[open] button[type=submit]")');
+  await wait('document.body.innerText.includes("有効なトークンはありません")');
+  assert.deepEqual(await js(methods), ['GET', 'POST', 'DELETE']);
+
+  await start('api-tokens-uncertain');
+  await wait('document.body.innerText.includes("発行結果を確認できません")');
+  assert.equal(await js(`return ${open}.disabled`), true);
+  assert.deepEqual(await js(methods), ['GET', 'POST']);
+  await click(button('一覧を再取得'));
+  await wait(
+    'document.querySelector("table")?.innerText.includes("家計ダッシュボード")',
+  );
+  assert.deepEqual(await js(methods), ['GET', 'POST', 'GET']);
+  assert.equal(await js(`return ${secretSelector} === null`), true);
+
+  await start('api-tokens');
+  await wait(`${secretInput}?.value.startsWith('cycrio_pat_')`);
+  await js('window.browserTest.switchAPITokenOwner()');
+  await wait(`${dialog} === null && ${secretSelector} === null`);
+  await wait('document.body.innerText.includes("有効なトークンはありません")');
+
+  await start('api-tokens-late');
+  await wait('typeof window.browserTest.releaseAPIToken === "function"');
+  await js('window.browserTest.switchAPITokenOwner()');
+  await wait('document.body.innerText.includes("有効なトークンはありません")');
+  await js('window.browserTest.releaseAPIToken()');
+  assert.equal(await js(`return ${secretSelector} === null`), true);
+  assert.deepEqual(await js(methods), ['GET', 'POST', 'GET']);
+  assert.deepEqual(await js('return window.browserTest.errors'), []);
+  await layout();
+  return { width, scenarios: ['api-tokens'], status: 'pass' };
+}
 async function layout() {
   assert.equal(
     await js('return document.documentElement.scrollWidth>innerWidth'),
@@ -207,7 +281,14 @@ try {
       screenshot,
     }),
   );
-  if (!process.env.PUSH_ONLY)
+  if (!process.env.PUSH_ONLY) {
+    for (const width of [1280, 390, 320]) {
+      await api('POST', session + '/goog/cdp/execute', {
+        cmd: 'Emulation.setDeviceMetricsOverride',
+        params: { width, height: 1100, deviceScaleFactor: 1, mobile: false },
+      });
+      results.push(await apiTokenProbe(width));
+    }
     results.push(
       await runSubscriptionsLayoutProbe(
         api,
@@ -220,6 +301,7 @@ try {
         screenshot,
       ),
     );
+  }
   for (const width of process.env.PUSH_ONLY ? [] : [1280, 390, 320]) {
     await api('POST', session + '/goog/cdp/execute', {
       cmd: 'Emulation.setDeviceMetricsOverride',

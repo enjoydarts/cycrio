@@ -8,6 +8,7 @@ import { erasureFixture } from './erasure-fixture.ts';
 import { integrationProfileFixture } from './integration-profile-fixture.ts';
 import { scheduledChangesFixture } from './scheduled-changes-fixture.ts';
 import { healthchecksFixture } from './healthchecks-fixture.ts';
+import { apiTokensFixture } from './api-tokens-fixture.ts';
 import { changeEvidence } from '../src/lib/subscription-changes-fixtures.ts';
 
 type Trace = {
@@ -26,6 +27,8 @@ declare global {
       ownerGeneration?: number;
       switchNotificationOwner?: () => void;
       releaseOldNotification?: () => void;
+      switchAPITokenOwner?: () => void;
+      releaseAPIToken?: () => void;
       deferMailHistory?: boolean;
       releaseMailHistory?: () => void;
       pushCalls?: string[];
@@ -84,6 +87,9 @@ export function installAPI(mode: string, initial: Subscription) {
   const integration =
     mode === 'integration-profile' ? integrationProfileFixture() : null;
   const erasure = mode.startsWith('erasure') ? erasureFixture(mode) : null;
+  const apiTokens = mode.startsWith('api-tokens')
+    ? apiTokensFixture(mode)
+    : null;
   const budgets = mode.startsWith('budget') ? budgetFixture(mode) : null;
   window.browserTest = { requests: [], errors: [], saved: null };
   const notifications = mode.startsWith('notifications')
@@ -176,6 +182,8 @@ export function installAPI(mode: string, initial: Subscription) {
         return scheduled(url, method, body);
       if (erasure && url.origin === location.origin)
         return erasure(url, method, body);
+      if (apiTokens && url.origin === location.origin)
+        return apiTokens(url, method, body);
       if (integration && url.origin === location.origin)
         return integration(url, method, body);
       if (

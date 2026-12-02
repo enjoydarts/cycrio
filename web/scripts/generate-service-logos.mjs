@@ -4,8 +4,28 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as icons from 'simple-icons';
 import { normalizeBrandName } from '../src/lib/service-logo-normalize.ts';
+import {
+  aliases,
+  bareURL,
+  domains,
+  planSuffix,
+  productPaths,
+  schemeURL,
+  specialNames,
+  urlScheme,
+} from '../src/lib/service-logo-rules.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const [goIndexMode, goIndexPath, ...extraArgs] = process.argv.slice(2);
+if (
+  goIndexMode !== undefined &&
+  (!['--write-go-index', '--check-go-index'].includes(goIndexMode) ||
+    !goIndexPath ||
+    extraArgs.length)
+)
+  throw new Error(
+    'Usage: node scripts/generate-service-logos.mjs [--write-go-index PATH | --check-go-index PATH]',
+  );
 const catalog = JSON.parse(
   await readFile(
     resolve(root, 'node_modules/simple-icons/data/simple-icons.json'),
@@ -108,3 +128,67 @@ await writeChanged(
   resolve(root, 'static/service-logos/LICENSE.txt'),
   await readFile(resolve(root, 'node_modules/simple-icons/LICENSE.md'), 'utf8'),
 );
+
+// Translate ECMAScript whitespace explicitly because Go's \s is ASCII-only.
+function goPattern(pattern) {
+  const whitespace = String.raw`\t\n\v\f\r\p{Z}\x{FEFF}`;
+  const source = pattern.source
+    .replaceAll('[^\\s]', `[^${whitespace}]`)
+    .replaceAll('\\s', `[${whitespace}]`);
+  return pattern.ignoreCase ? `(?i)${source}` : source;
+}
+
+function buildGoIndex() {
+  function pathForSlug(slug) {
+    const key = normalizeBrandName(slug);
+    return Object.hasOwn(sorted, key) ? sorted[key].src : '';
+  }
+
+  const names = new Map(
+    Object.entries(sorted).map(([key, entry]) => [key, entry.src]),
+  );
+  for (const [key, slug] of aliases) {
+    const path = pathForSlug(slug);
+    if (path) names.set(key, path);
+  }
+  const hosts = new Map();
+  for (const [key, entry] of Object.entries(sorted)) {
+    const host = entry.title.normalize('NFKC').toLowerCase();
+    if (host.includes('.') && normalizeBrandName(host) === key)
+      hosts.set(host, entry.src);
+  }
+  for (const [host, slug] of Object.entries(domains))
+    hosts.set(host, pathForSlug(slug));
+
+  const pathsByHost = {};
+  for (const [hosts, pattern, slug] of productPaths) {
+    const rule = { pattern: goPattern(pattern), path: pathForSlug(slug) };
+    for (const host of hosts) (pathsByHost[host] ??= []).push(rule);
+  }
+
+  return {
+    names: Object.fromEntries([...names].sort()),
+    domains: Object.fromEntries([...hosts].sort()),
+    pathsByHost,
+    specialNames: specialNames.map(({ pattern, slug, excludeSchemes }) => ({
+      pattern: goPattern(pattern),
+      path: pathForSlug(slug),
+      excludeSchemes,
+    })),
+    planSuffix: goPattern(planSuffix),
+    schemeURL: goPattern(schemeURL),
+    bareURL: goPattern(bareURL),
+    urlScheme: goPattern(urlScheme),
+  };
+}
+
+if (goIndexMode) {
+  const output = JSON.stringify(buildGoIndex()) + '\n';
+  if (goIndexMode === '--write-go-index') {
+    await writeChanged(goIndexPath, output);
+  } else if ((await readFile(goIndexPath, 'utf8')) !== output) {
+    throw new Error(
+      'Stale Go service logo index. Run make generate-service-logo-index.',
+    );
+  }
+}

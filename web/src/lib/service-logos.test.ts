@@ -1,6 +1,20 @@
 import './svelte-test-hooks.ts';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+
+test('resolves the same local asset paths as the Go resolver', async () => {
+  const { resolveServiceLogo } = await import('./service-logos.ts');
+  const cases: { name: string; path: string | null }[] = JSON.parse(
+    await readFile(
+      new URL('./service-logo-parity.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  for (const { name, path } of cases) {
+    assert.equal(resolveServiceLogo(name)?.src ?? null, path, name);
+  }
+});
 
 const domesticServices = [
   [

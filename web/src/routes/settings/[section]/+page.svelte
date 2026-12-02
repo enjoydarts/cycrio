@@ -5,8 +5,10 @@
   import MailAccounts from '#lib/MailAccounts.svelte';
   import Appearance from '#lib/Appearance.svelte';
   import AccountSettings from '#lib/AccountSettings.svelte';
+  import APITokenSettings from '#lib/APITokenSettings.svelte';
   import NotificationSettings from '#lib/NotificationSettings.svelte';
   import { createErasureAPI } from '#lib/erasure-api.ts';
+  import { createAPITokensAPI } from '#lib/api-tokens-api.ts';
   import AdminCredentials from '#lib/AdminCredentials.svelte';
   import ModelCatalog from '#lib/ModelCatalog.svelte';
   import AIUsage from '#lib/AIUsage.svelte';
@@ -16,6 +18,7 @@
   import { PUBLIC_API_BASE_URL } from '$app/env/public';
   const integrationAPI = createIntegrationAPI(PUBLIC_API_BASE_URL);
   const erasureAPI = createErasureAPI(PUBLIC_API_BASE_URL);
+  const apiTokensAPI = createAPITokensAPI(PUBLIC_API_BASE_URL);
   const session = getAppSession();
   const section = $derived(page.params.section ?? '');
   const access = $derived(
@@ -73,6 +76,14 @@
           token={session.token}
           signOut={session.signOut}
         />
+      {:else if section === 'api-tokens'}
+        {#key session.scope}
+          <APITokenSettings
+            api={apiTokensAPI}
+            token={session.token}
+            onDenied={session.onDenied}
+          />
+        {/key}
       {:else if section === 'credentials'}
         <AdminCredentials
           apiBase={PUBLIC_API_BASE_URL}
