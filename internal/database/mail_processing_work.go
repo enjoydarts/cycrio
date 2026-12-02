@@ -392,7 +392,7 @@ func (r *MailProcessingRepository) BeginCall(ctx context.Context, l mailprocessi
 }
 
 func (r *MailProcessingRepository) BeginOversizedExtraction(ctx context.Context, l mailprocessing.Lease, inputBytes int) (airuntime.Call, error) {
-	if inputBytes <= mailprocessing.LiquidD11StateByteLimit || inputBytes > mailcontent.MaxWireBytes {
+	if inputBytes <= mailprocessing.LiquidDecisionTextByteLimit || inputBytes > mailcontent.MaxWireBytes {
 		return airuntime.Call{}, mailprocessing.ErrInvalid
 	}
 	return r.beginCall(ctx, l, "extraction", inputBytes)

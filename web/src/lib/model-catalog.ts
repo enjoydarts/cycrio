@@ -45,6 +45,14 @@ export const isPrimaryModel = (model: ModelEligibility) =>
   model.available &&
   ((model.provider === 'liquid' && /^d1(?:[-/.].+)?$/.test(model.model_id)) ||
     (model.provider === 'typesafe' && model.model_id === typeSafeModelID));
+const currentPrimaryModels = [typeSafeModelID, 'd1.2', 'd1.2-ultra'];
+export function primaryModelOptions(models: readonly Model[]): Model[] {
+  const order = (model: Model) => {
+    const position = currentPrimaryModels.indexOf(model.model_id);
+    return position < 0 ? currentPrimaryModels.length : position;
+  };
+  return models.filter(isPrimaryModel).sort((a, b) => order(a) - order(b));
+}
 export const isSecondaryModel = (model: ModelEligibility) =>
   model.enabled &&
   model.available &&

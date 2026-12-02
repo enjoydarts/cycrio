@@ -34,6 +34,9 @@ func TestOversizedPrimaryPreservesWholeInputAndRecordsOnlyExtraction(t *testing.
 		{"multibyte", strings.Repeat("あ", 83334), "liquid", "d1.1", true},
 		{"d1_1_boundary", strings.Repeat("x", 250000), "liquid", "d1.1", false},
 		{"d1_1_over_boundary", strings.Repeat("x", 250001), "liquid", "d1.1", true},
+		{"d1_2_boundary", strings.Repeat("x", 250000), "liquid", "d1.2", false},
+		{"d1_2_over_boundary", strings.Repeat("x", 250001), "liquid", "d1.2", true},
+		{"d1_2_ultra_over_boundary", strings.Repeat("あ", 83334), "liquid", "d1.2-ultra", true},
 		{"different_provider", strings.Repeat("x", 250001), "other", "d1", false},
 		{"unverified_model", strings.Repeat("x", 250001), "liquid", "d1-ultra", false},
 	} {

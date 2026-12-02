@@ -140,8 +140,9 @@ type SettingsInput struct {
 	SecondaryModelID string `json:"secondary_model_id"`
 }
 type CatalogEntry struct {
-	Model Model
-	Price *Price
+	Model          Model
+	Price          *Price
+	ReferencePrice *Price // Official reference used when no catalog price is available.
 }
 type CredentialResolver func(context.Context, string) ([]byte, error)
 

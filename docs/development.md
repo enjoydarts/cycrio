@@ -108,9 +108,11 @@ docker compose logs --tail=100 api worker web
 | ------------------------- | ----------------------------------------------------------------------- |
 | Webへアクセスできない     | `web`の起動と`npm ci`の完了、ポート設定                                 |
 | 利用許可待ちになる        | ClerkユーザーIDと`allow-user` / `grant-admin`の実行                     |
-| Gmail / Outlookの準備待ち | 管理者のOAuthアプリ登録、Client Secret、API側Redirect URI               |
+| Gmailの準備待ち・認証失敗 | Gmail MCP用のOAuthアプリ、Google Cloudプロジェクト、Standard、同一アカウントでの認可。[Gmail MCP設定](gmail-mcp.md#google-cloud-と接続) |
+| Outlookの準備待ち・認証失敗 | Entraの個人アカウント対応、Client ID、Client SecretとAPIコールバック。[Entra設定](setup.md#outlook-の-microsoft-entra-設定) |
 | IMAPの接続に失敗する      | 利用プラン・IMAP有効化・専用パスワード、TLS条件                         |
 | 解析が進まない            | メール接続ごとの取り込み履歴、AI有効版、送信許可、WorkerとHatchetの状態 |
+| Gmailの再試行予定・送信先の確認 | 取り込み画面の理由と次回時刻、OpenRouter配信先の情報とGmailの適格性。[Gmail取り込みの対処](gmail-mcp.md#取り込みとトラブルシュート) |
 | 鍵が見つからず起動しない  | 元のkeyringを復元。新しい鍵で置き換えない                               |
 
 ログを共有する際は認証情報・メールアドレス・個人用の設定が含まれていないか確認してください。メール本文やプロトコルのdebug出力を有効にして切り分ける運用は行いません。

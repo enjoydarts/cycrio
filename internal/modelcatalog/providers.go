@@ -287,6 +287,9 @@ func parseEntry(provider string, raw json.RawMessage) (CatalogEntry, error) {
 		return CatalogEntry{}, ErrInvalid
 	}
 	entry := CatalogEntry{Model: m}
+	if provider == "liquid" {
+		entry.ReferencePrice = liquidReferencePrice(v.ID)
+	}
 	if provider == "openrouter" && len(v.Pricing) > 0 && !bytes.Equal(bytes.TrimSpace(v.Pricing), []byte("null")) {
 		if len(v.Pricing) > maxMetadataBytes {
 			return CatalogEntry{}, ErrInvalid
@@ -299,6 +302,28 @@ func parseEntry(provider string, raw json.RawMessage) (CatalogEntry, error) {
 		entry.Price = &p
 	}
 	return entry, nil
+}
+
+func liquidReferencePrice(id string) *Price {
+	var inputPerMillion string
+	switch id {
+	case "d1.2":
+		inputPerMillion = "0.02"
+	case "d1.2-ultra":
+		inputPerMillion = "0.042"
+	default:
+		return nil
+	}
+	input, _ := PerMillion(inputPerMillion)
+	return &Price{
+		Currency: "USD",
+		Rates: map[string]Rate{
+			"input":  {Amount: input, Unit: "USD/token"},
+			"output": {Amount: "0", Unit: "USD/token"},
+		},
+		RawPricing: json.RawMessage(`{"input_per_million":"` + inputPerMillion + `","output_per_million":"0"}`),
+		SourceURL:  "https://www.liquid.ai/blog/d1-2",
+	}
 }
 
 func parseTypeSafeEntry(raw json.RawMessage) (CatalogEntry, error) {

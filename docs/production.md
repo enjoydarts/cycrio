@@ -109,13 +109,15 @@ docker compose -f compose.coolify.yaml run --rm --no-deps manage \
 
 管理画面で本番の資格情報とClerkインスタンスID、送信元等を登録します。モデル同期・有料接続テスト・AI有効化・本文送信の同意は[設定ガイド](setup.md)に従います。料金調査の間隔は本番管理画面で`168`時間に設定してください。開発DBの運用設定は自動移行されません。
 
+Gmailは本番APIのコールバックを登録したStandardのGmail MCP用OAuthアプリと、Gmail専用のAI送信条件が必要です。Outlookは個人用Microsoftアカウントのサインインを許可したEntraのWebアプリを使用します。各コールバックは外部サービスとCycrio本番の「API キー」で照合します。 [Gmail MCPの構成](gmail-mcp.md)・[OutlookのEntra設定](setup.md#outlook-の-microsoft-entra-設定)
+
 モデル一覧の同期でAPIキーが未登録の場合は、アプリの`credentials_required`として待機します。この状態をHatchetの実行エラーにはせず、有効なキーを登録するまで自動投入を止めます。キー登録後は、次のWorkerの確認で期限到来済みの自動同期が再開します。手動同期も利用できます。通信障害などの実行失敗は、引き続きHatchetとアプリの同期状態で確認します。
 
 ## 6. 更新・バックアップ・受入確認
 
 mainへのpush・mergeで[CI](../.github/workflows/ci.yml)が起動します。ブラウザー・Go/Web・統合・PostgreSQL 16の全ジョブが成功した後、`production`が[本番workflow](../.github/workflows/production.yml)を呼び出します。全体の実行図には「本番準備 → DB migration・API/Worker更新 → Web公開 → 公開確認」が別々のジョブ枠として表示されます。
 
-1. 必須の認証情報・変数を確認し、開始時点でmainの最新コミットでない実行はスキップ。
+1. 必須の認証情報・変数を確認し、同じCIで生成した非公開ソースマップをPostHogへアップロード。API・Workerの更新に入る時点で、対象コミットがmainの最新であることを確認する。 [ソースマップの運用](posthog.md#非公開ソースマップ)
 2. CoolifyのコミットをCIと同じSHAに固定してデプロイ。起動コマンドも`docker compose --project-name <アプリUUID> up -d --wait --wait-timeout 300`に設定し、新しいイメージのmigration成功後にAPI・Workerを起動。既存のComposeプロジェクト名を維持し、両方のhealthcheck成功まで完了させません。
 3. Coolifyの完了コミット・全体のhealthy・公開APIの`/readyz`を確認。
 4. 同じCIでビルド・保存したWeb成果物を[本番Wrangler設定](../web/wrangler.production.jsonc)で公開。`https://cycrio.com/release.txt`のSHAを確認。

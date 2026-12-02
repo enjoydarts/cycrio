@@ -523,14 +523,17 @@ func (r *ModelCatalogRepository) ApplySync(ctx context.Context, provider, lease 
 			m.ManualPrice = old.ManualPrice
 			m.DeletedAt = old.DeletedAt
 			m.ResearchCheckedAt = old.ResearchCheckedAt
-			// The TypeSafe listing returns metadata only. Keep the official seed price.
-			if old.APIPrice != nil && e.Price == nil && (old.APIPrice.Source == "research" || provider == modelcatalog.TypeSafeProvider && m.ModelID == modelcatalog.TypeSafeModelID) {
-				m.APIPrice = old.APIPrice
-			}
 			m.UpdatedAt = now
 		}
-		if e.Price != nil {
-			p := *e.Price
+		price := e.Price
+		if old.APIPrice == nil && price == nil {
+			price = e.ReferencePrice
+		}
+		if price == nil && old.APIPrice != nil && (e.ReferencePrice != nil || old.APIPrice.Source == "research" || provider == modelcatalog.TypeSafeProvider && m.ModelID == modelcatalog.TypeSafeModelID) {
+			m.APIPrice = old.APIPrice
+		}
+		if price != nil {
+			p := *price
 			p.Source = "api"
 			reuse := false
 			if old.APIPrice != nil {

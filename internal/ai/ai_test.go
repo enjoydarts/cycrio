@@ -268,7 +268,7 @@ func TestOriginalLiquidMismatchMissingActualAndEscapedEcho(t *testing.T) {
 }
 
 func TestLiquidPreservesExplicitlySelectedD1Model(t *testing.T) {
-	for _, model := range []string{"d1", "d1.1", "d1-ultra", "d1/custom"} {
+	for _, model := range []string{"d1", "d1.1", "d1.2", "d1.2-ultra", "d1-ultra", "d1/custom"} {
 		t.Run(model, func(t *testing.T) {
 			c := clientReply(t, `{"model":"`+model+`","answers":{"classification":{"type":"choice","choice":"uncertain","probabilities":{"subscription_related":0.2,"not_related":0.3,"uncertain":0.5}}},"usage":{"input_tokens":9,"output_tokens":0}}`, func(r *http.Request) {
 				var m map[string]any

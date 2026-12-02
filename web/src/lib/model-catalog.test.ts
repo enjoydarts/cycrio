@@ -65,6 +65,23 @@ test('primary selection accepts explicitly maintained D1 variants including d1.1
     false,
   );
 });
+test('primary picker puts current Jev and D1 models before older choices', () => {
+  assert.equal(typeof catalog.primaryModelOptions, 'function');
+  const d1 = parseModel(modelFixture());
+  const models = [
+    { ...d1, model_id: 'd1.1' },
+    { ...d1, model_id: 'd1.2-ultra' },
+    { ...d1, model_id: 'd1.2' },
+    { ...d1, model_id: 'd1.2', available: false },
+    { ...d1, model_id: 'd1', enabled: false },
+    { ...d1, provider: 'typesafe' as const, model_id: 'jev-latest' },
+    { ...d1, provider: 'typesafe' as const, model_id: 'jev-1.14.0' },
+  ];
+  assert.deepEqual(
+    catalog.primaryModelOptions(models).map((model) => model.model_id),
+    ['jev-1.14.0', 'd1.2', 'd1.2-ultra', 'd1.1'],
+  );
+});
 test('enabled changes preserve nullable overrides rather than freezing API metadata', () => {
   assert.deepEqual(updateInput(parseModel(modelFixture()), false), {
     expected_version: 1,

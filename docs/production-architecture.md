@@ -16,7 +16,7 @@ flowchart TD
         Proxy[Coolify管理のTraefik<br/>HTTPS終端]
         API[Go API / 内部8080番]
         Worker[Go Worker / 外部公開なし]
-        Migrate[migration用コンテナ / 明示実行]
+        Migrate[migration用コンテナ / 起動前に完了]
         Secrets[永続する基盤設定・暗号化鍵]
         Proxy --> API
         API -. 読み取り専用 .-> Secrets
@@ -63,8 +63,8 @@ APIの接続先はWebビルド時に`PUBLIC_API_BASE_URL=https://api.cycrio.com`
 - APIはCoolifyのプロキシからコンテナ内部の8080番へ転送。API・Workerのポートをホストへ直接公開しない。
 - コンテナはUID/GID `10001`、読み取り専用ファイルシステム、`cap_drop: ALL`、`no-new-privileges`で実行。
 - `/readyz`でAPIとWorkerのhealthを確認。WorkerはDB接続とHatchetのWorker登録状態も確認する。
-- `migrate`・`manage`は`tools` profileの明示実行用。通常の常駐サービスとして起動しない。
-- 自動デプロイは無効。CI通過済みコミットを選び、migrationを先行してからCoolifyでデプロイする。
+- `migrate`は一度だけ実行するサービス。成功後にAPI・Workerが起動する。`manage`は`tools` profileで個別に実行する。
+- CoolifyのAuto Deployを無効にし、GitHub ActionsがmainのCI通過済みコミットを指定して更新する。migration・API/Workerの更新とhealth確認後、同じコミットのWebを公開する。 [本番更新手順](production.md#6-更新バックアップ受入確認)
 
 ## DBと接続の分離
 
@@ -107,11 +107,11 @@ AI・Resend・メールOAuth・Clerk Backend API・Webhookの資格情報は、�
 
 - PostgreSQL 16.15でのDB初期化、実行ロールの読み書き権限とDDL制限、DB/API統合テスト。
 - 本番の専用session接続でのmigration適用と暗号化鍵の初期化。
-- 本番DBのmigration版44、API・Workerのhealthy、HTTPSの`/readyz`のHTTP 200。
+- デプロイ対象のコミットに含まれる最新migrationの適用、API・Workerのhealthy、HTTPSの`/readyz`のHTTP 200、`/release.txt`と公開コミットの一致。
 - 公開認証設定の取得、未ログイン管理APIの401、許可外originの403。
 - Webのトップ・設定ページの直接アクセスと、ClerkのGoogleログインボタン表示。
 
-初期設定として残る項目は、本番ユーザーへの管理者権限付与、管理画面での各種資格情報の登録、AI設定の接続テスト・有効化、メール接続・Webhookの実運用確認です。料金調査の週1回（168時間）も本番管理画面で設定します。開発環境の設定は自動移行していません。
+初回の受入では、本番ユーザーへの管理者権限付与、管理画面での資格情報の登録、AI設定の接続テスト・有効化、メール接続・Webhookの実運用を確認します。料金調査の週1回（168時間）は本番管理画面で設定します。
 
 DBの定期バックアップへの組み込み確認、Cycrio単体の復元訓練、監視通知の整備も運用の受入項目です。公開WebのGoogleログイン表示確認と、本人によるログイン・メール処理の実動確認は区別してください。
 

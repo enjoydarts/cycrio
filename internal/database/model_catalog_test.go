@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -44,6 +47,65 @@ func TestCatalogSettingsAcceptExplicitD1DotVersion(t *testing.T) {
 		t.Fatal("original D1 was replaced")
 	}
 }
+
+func TestLiquidD12SyncRegistersOfficialRatesAndPreservesExistingPrices(t *testing.T) {
+	r, _ := catalogFixture(t)
+	ctx := context.Background()
+	fetcher := modelcatalog.NewFetcher(runtimeAdapterTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"models":[{"name":"d1.2","input_modalities":["text"]},{"name":"d1.2-ultra","input_modalities":["text"]}]}`))}, nil
+	}), func(context.Context, string) ([]byte, error) { return []byte("test-liquid-key"), nil })
+	entries, err := fetcher.Fetch(ctx, "liquid", "")
+	if err != nil || len(entries) != 2 {
+		t.Fatal("could not fetch Liquid model list", err)
+	}
+	sync := func(entries []modelcatalog.CatalogEntry) {
+		t.Helper()
+		if err := r.ApplySync(ctx, "liquid", claimProvider(t, r, "liquid"), entries); err != nil {
+			t.Fatal("could not apply Liquid model sync", err)
+		}
+	}
+	read := func(modelID string) modelcatalog.Model {
+		t.Helper()
+		list, err := r.List(ctx, modelcatalog.Filter{Provider: "liquid", Search: modelID, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, model := range list.Models {
+			if model.ModelID == modelID {
+				return model
+			}
+		}
+		t.Fatal("missing Liquid model", modelID)
+		return modelcatalog.Model{}
+	}
+	sync(entries)
+	for id, want := range map[string]string{"d1.2": "0.00000002", "d1.2-ultra": "0.000000042"} {
+		m := read(id)
+		p := m.CurrentPrice
+		if !m.Enabled || !m.Available || p == nil || p.Currency != "USD" || p.SourceURL != "https://www.liquid.ai/blog/d1-2" || p.Rates["input"] != (modelcatalog.Rate{Amount: want, Unit: "USD/token"}) || p.Rates["output"] != (modelcatalog.Rate{Amount: "0", Unit: "USD/token"}) {
+			t.Fatalf("missing official model or price for %s: %+v", id, p)
+		}
+	}
+	better := append([]modelcatalog.CatalogEntry(nil), entries...)
+	better[0].Price = &modelcatalog.Price{
+		Currency:   "USD",
+		Rates:      map[string]modelcatalog.Rate{"input": {Amount: "0.00000003", Unit: "USD/token"}},
+		RawPricing: json.RawMessage(`{"input_per_million":"0.03"}`),
+		SourceURL:  "https://example.test/current-pricing",
+	}
+	sync(better)
+	updated := read("d1.2")
+	if updated.CurrentPrice == nil || updated.CurrentPrice.Rates["input"].Amount != "0.00000003" {
+		t.Fatal("current provider price was not recorded")
+	}
+	sync(entries)
+	current := read("d1.2")
+	history, err := r.Prices(ctx, current.ID)
+	if err != nil || current.CurrentPrice == nil || current.CurrentPrice.ID != updated.CurrentPrice.ID || len(history) != 2 {
+		t.Fatal("reference price replaced a known price or duplicated history", err)
+	}
+}
+
 func catalogEntry(name, amount string) modelcatalog.CatalogEntry {
 	p := &modelcatalog.Price{Source: "api", Currency: "USD", Rates: map[string]modelcatalog.Rate{"input": {Amount: amount, Unit: "USD/token"}}, RawPricing: json.RawMessage(`{"prompt":"` + amount + `"}`), SourceURL: "https://openrouter.ai/api/v1/models"}
 	return modelcatalog.CatalogEntry{Model: modelcatalog.Model{Provider: "openrouter", ModelID: "vendor/model", DisplayName: name, Source: "api", Available: true, Enabled: true, RawMetadata: json.RawMessage(`{"id":"vendor/model"}`)}, Price: p}

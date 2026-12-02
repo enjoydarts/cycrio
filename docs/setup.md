@@ -42,14 +42,14 @@ make grant-admin USER_ID=user_example
 
 | 画面                               | 役割                                                                           |
 | ---------------------------------- | ------------------------------------------------------------------------------ |
-| APIキー `/settings/credentials`    | 使用するAIサービスのキー、メールOAuthアプリ、Webhook署名鍵の登録・更新・無効化 |
+| API キー `/settings/credentials`   | 使用するAIサービスのキー、メールOAuthアプリ、Webhook署名鍵の登録・更新・無効化 |
 | モデルカタログ `/settings/catalog` | モデル一覧の同期、価格と変更履歴、価格調査、モデルの整理                       |
 | AI の準備・送信許可 `/settings/ai` | モデル・料金・実行条件の保存、接続テスト、有効化、送信許可の確認               |
 | AI 利用原価 `/settings/usage`      | 月別・使用ユーザー別・メール接続別の内訳と呼び出し履歴                         |
 
 ### APIキーとモデル一覧
 
-「APIキー」で、一次判定に使うTypeSafeまたはLiquid AIと、二次処理に使うOpenRouter / OpenAI / Anthropicのキーを登録します。Gmailは適格性を確認したTypeSafeとOpenRouterを使います。未使用サービスのキーは不要です。秘密値は暗号化してDBへ保存され、平文では再表示できません。AIキーは`.env`へ記載しません。[Gmail MCPとAI送信の設定](gmail-mcp.md)
+「API キー」で、一次判定に使うTypeSafeまたはLiquid AIと、二次処理に使うOpenRouter / OpenAI / Anthropicのキーを登録します。Gmailは固定のTypeSafe Jev 1.14と適格性を確認したOpenRouter ZDR配信先を使います。使用するサービスのキーだけを登録します。秘密値は暗号化してDBへ保存され、平文では再表示できません。 [Gmail MCPとAI送信の設定](gmail-mcp.md)
 
 モデル一覧と価格は管理画面のカタログから扱います。
 
@@ -57,11 +57,14 @@ make grant-admin USER_ID=user_example
 | ------------------------------ | ---------------------------------------------------------- |
 | OpenRouter                     | 公開Models APIからモデル情報・価格を同期                   |
 | TypeSafe                       | 登録したAPIキーでモデル一覧を同期。一次判定は固定のJev 1.14を使用し、価格は出典付きの価格版として管理 |
-| OpenAI / Anthropic / Liquid AI | 登録したAPIキーでモデル一覧を同期。APIにない価格は別途管理 |
+| Liquid AI                      | 登録したAPIキーでモデル一覧を同期。`d1.2` と `d1.2-ultra` の参照価格を公開料金から補完 |
+| OpenAI / Anthropic             | 登録したAPIキーでモデル一覧を同期。APIにない価格は別途管理 |
+
+一次判定の候補では、TypeSafe の最新安定版 `jev-1.14.0` と Liquid AI の `d1.2`、`d1.2-ultra` を先に表示します。Liquid AI の最新版が見当たらない場合は、**モデルカタログ → 同期・更新 → Liquid AI → 今すぐ同期を依頼** を選びます。標準版 `d1.2` の入力は100万トークンあたり0.02 USD、`d1.2-ultra` は0.042 USDです。どちらも入力のみ課金されます。 [TypeSafe の現行モデル](https://docs.typesafe.ai/models)・[Liquid AI のモデルと料金](https://docs.liquid.ai/lfm/models/decision-models)
 
 「価格調査」では、調査に使うプロバイダーとモデルを指定し、Web検索テストを確認してから公式情報に基づく価格調査を実行できます。手動の価格設定にも対応しています。モデルや価格の変更は履歴に残り、過去の価格版を上書きしません。
 
-OpenRouterを除く対象プロバイダーのモデルは、20件で打ち切らず全候補を最大16モデルずつまとめて調査します。検索1回と必要に応じた公式ページ閲覧を指示し、OpenAIのツール処理は最大2回、Anthropicの検索は最大1回です。調査の中でテキスト生成かを確認し、対象外や判別保留では通常テキスト料金を保存しません。モデルAPI同期から追加の有料調査は起動せず、定期調査は設定した実行間隔に従います。調査モデルの候補は全ページを裏側で取得し、検索で選べます。詳細は[モデル料金の全件調査](price-research.md)を参照してください。
+OpenAI・Anthropic・Liquid AIの調査対象は最大16モデルずつまとめて調査します。通常調査ではWeb検索を利用でき、実行は任意です。Cycrio独自の検索回数や検索先の上限は設定せず、応答で確認できた使用量を記録します。定期調査は設定した実行間隔に従い、利用する調査モデルは検索で選べます。 [モデル料金の全件調査](price-research.md)
 
 価格不明と0円は別の状態です。参考価格を保存しても、過去の実利用原価は書き換わりません。価格調査・接続テストは外部APIの利用料金が発生する操作として確認してください。
 
@@ -73,7 +76,9 @@ OpenRouterを除く対象プロバイダーのモデルは、20件で打ち切�
 4. 成功したテストの設定版を有効化します。
 5. 本文の配信先と保持・学習利用条件を確認し、送信許可を設定します。
 
-OpenRouterでは条件に適合する配信先を選び、OpenAI / Anthropicの直接接続ではそれぞれの保持・学習利用条件を確認します。一次のLiquid AIも含め、メールをCycrioに保存しないことと、外部AI側の保持条件は別です。
+有効にできる実行設定は1つで、一次モデルは全接続で共通です。Gmail の取り込みには Jev が必要です。一次に Liquid AI を使う構成へ切り替える場合も、対象モデルで接続テストと有効化を行います。
+
+OpenRouterでは条件に適合する配信先を選びます。二次の確認欄が押せないときは **配信先情報を無料で更新** を押して、表示された条件を確認してください。直接接続ではサービスごとの保持・学習利用条件を確認します。Gmailの取り込み・解析に進む場合は、管理者が続けて **Gmail 由来データの送信先の適格性** を保存します。 [Gmail の送信許可の手順](gmail-mcp.md#ai-への送信)
 
 原価画面では取得できたプロバイダー報告額と、固定した価格版・使用量からの推定額を区別します。不明な料金は0円に変換しません。管理者のテストと利用者のメール処理も区別して記録します。
 
@@ -81,23 +86,27 @@ OpenRouterでは条件に適合する配信先を選び、OpenAI / Anthropicの�
 
 ## 3. メールOAuthアプリを準備する
 
-Gmail / Google Workspace・Outlookを使う場合は、運用者が各サービスにOAuthアプリを作成し、「APIキー」画面のメール連携アプリへ**Client ID・Client Secret・Redirect URI**を登録します。本人の接続ごとにアプリの秘密値を入力する必要はありません。
+Gmail / Google Workspace・Outlookを使う場合は、管理者が各サービスでOAuthアプリを作成し、**設定 → API キー** に登録します。本人はメール連携の画面から認可します。
 
 | 接続                     | OAuthアプリの準備                                                                                       |
 | ------------------------ | ------------------------------------------------------------------------------------------------------- |
 | Gmail / Google Workspace | Gmail APIとGmail MCPを有効化し、AIエージェント用のWeb OAuthクライアントを作成。[構成と受入手順](gmail-mcp.md) |
-| Outlook.com / Hotmail    | Microsoft Entraで個人Microsoftアカウント向けのアプリを登録し、WebのリダイレクトURIとClient Secretを設定 |
+| Outlook.com / Hotmail    | Microsoft Entraで個人Microsoftアカウント用のアプリを登録。[設定手順](#outlook-の-microsoft-entra-設定) |
 
 | 接続    | 使用する権限                                             | ローカルのRedirect URI                                 |
 | ------- | -------------------------------------------------------- | ------------------------------------------------------ |
 | Gmail   | `gmail.readonly` と接続本人を確認する `openid email`      | `http://localhost:8090/v1/mail/oauth/callback/gmail`   |
 | Outlook | Microsoft Graphの委任された`Mail.Read`と`offline_access` | `http://localhost:8090/v1/mail/oauth/callback/outlook` |
 
-Redirect URIは**APIのURL**です。Webの`http://localhost:3100`ではありません。外部サービス側とCycrio側で完全に一致させてください。本番ではAPIのHTTPS公開originへ置き換えます。
+Redirect URIには環境ごとの **API コールバック** を使い、外部サービス側とCycrio側で完全に一致させます。本番では `https://api.cycrio.com/v1/mail/oauth/callback/gmail` と `https://api.cycrio.com/v1/mail/oauth/callback/outlook` を使います。
 
-Outlook接続は`consumers`エンドポイントを使うため、Microsoft 365の職場・学校アカウントは対象外です。Client SecretにはSecret IDではなく、発行された秘密の**値**を登録します。
+### Outlook の Microsoft Entra 設定
 
-Google側のテストユーザー・公開状態、Workspaceの組織内アプリ制御、同意とトークンの期限などは対象環境で確認してください。長期利用や公開に必要なプロバイダー側の準備は、アプリ内への資格情報登録だけでは完了しません。
+1. Microsoft Entra 管理センターで **Entra ID → アプリの登録 → 新規登録** を開きます。サポートされているアカウントの種類は **個人用 Microsoft アカウントのみ** を選びます。Cycrio はこの用途の `consumers` エンドポイントに接続します。 [アプリの登録](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app)
+2. **認証 → プラットフォームの構成 → Web** に対象環境のRedirect URIを追加します。**API のアクセス許可** で Microsoft Graph の委任された `Mail.Read` を追加します。Cycrio は認可時に `offline_access` も要求します。 [Microsoft Graph 用のアプリ登録](https://learn.microsoft.com/graph/auth-register-app-v2)・[Graph のアクセス許可](https://learn.microsoft.com/graph/permissions-reference#mailread)
+3. **概要** の **アプリケーション（クライアント）ID** を取得します。**証明書とシークレット** でクライアントシークレットを作成し、表示された **値** を控えます。その2項目とRedirect URIを、Cycrioの **設定 → API キー → Outlook.com / Hotmail** に保存します。
+
+`unauthorized_client` が出る場合は、登録したClient IDに対応するEntraアプリが個人アカウントをサポートしているか確認します。本番からlocalhostに戻る場合は、Cycrio本番の **Outlook.com / Hotmail** に保存したRedirect URIを、EntraのWeb用Redirect URIと照合します。設定を保存してからメール連携の認可を始め直してください。 [Microsoft のサインイン先と対応アカウント](https://learn.microsoft.com/troubleshoot/entra/entra-id/app-integration/error-code-aadsts50020-user-account-identity-provider-does-not-exist#cause-3-used-the-wrong-endpoint-personal-and-organization-accounts)
 
 ## 4. 本人がメールを接続する
 
@@ -109,7 +118,7 @@ Google側のテストユーザー・公開状態、Workspaceの組織内アプ�
 
 IMAPの接続先は993の暗黙TLS、または143の必須STARTTLSです。証明書とホスト名を検証し、localhost・プライベートIP・自己署名証明書には接続しません。
 
-保存・認可後は接続を確認し、解析対象のフォルダーを選びます。「メールから取り込む」で期間と送信範囲を確認し、本文送信に同意して開始します。フォルダー名に個人情報が含まれる可能性もあるため、画面やログを共有するときは内容を確認してください。
+保存・認可後は接続を確認し、解析対象のフォルダーまたはラベルを選びます。「メールから取り込む」で期間と送信範囲を確認し、本文送信に同意して開始します。Gmailで検索結果の一部除外が通知された場合は、返されたメールを取り込み、履歴に注意を表示します。 [Gmail の取り込みとトラブルシュート](gmail-mcp.md#取り込みとトラブルシュート)
 
 「連携を解除」した接続は、メール連携の設定から再接続できます。不要になった接続は、解除後に「接続設定を削除」を選びます。保存した接続資格情報を消去し、登録枠を空けます。取り込み・解析の履歴は「確認が必要」→「取り込み履歴」から参照でき、契約に紐付けた出典も保持します。
 
@@ -123,7 +132,7 @@ IMAPの接続先は993の暗黙TLS、または143の必須STARTTLSです。証�
 
 自動取り込み由来のメールを個別に再試行した場合も、元の自動取り込み履歴にまとめて表示します。過去の復旧処理による再試行も、保存された元の処理結果への参照を辿れる場合は同じ扱いです。自動設定を更新していても元の設定世代に紐付け、再試行の取消では未送信分の直前の結果を表示します。
 
-全文送信が許可された解析では、正規化した本文がLiquid `d1.1` の実エラー応答で確認した250,000バイトの上限を超える場合、一次判定を省略して既存の二次解析モデルへ全文を渡します。この場合の分類 `uncertain` は一次で判定できなかったことを表し、一次判定の成功や利用量を作りません。実際の二次呼び出しだけを本人の予算判定・原価記録の対象にします。本文を切り詰めることはなく、二次モデルの入力上限にも収まらない場合は失敗として扱います。250,000バイト以下でも、トークン数や指示を含めた上限に達する可能性はあります。一般の422エラーを再送・迂回するものではありません。
+全文送信が許可された解析では、Liquid `d1.1`、`d1.2`、`d1.2-ultra` を使い、正規化した本文だけで250,000バイトを超える場合に一次判定を省略します。既に許可された二次解析モデルへ全文を渡し、分類は `uncertain` として記録します。本人の予算判定と原価記録は実際に行った二次呼び出しに適用します。本文が二次モデルの入力上限にも収まらない場合は失敗として扱います。250,000バイト以下でも、指示や選択肢を含むトークン上限に達する場合があります。 [Liquid AI の入力上限](https://docs.liquid.ai/lfm/models/d1#models)
 
 ## 任意設定：ResendとWebhook
 

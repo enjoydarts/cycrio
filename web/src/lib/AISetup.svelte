@@ -16,7 +16,7 @@
     type SetupStage,
   } from './ai-setup-controller.ts';
   import {
-    isPrimaryModel,
+    primaryModelOptions,
     isSecondaryModel,
     perMillion,
     providerNames,
@@ -95,9 +95,7 @@
   const back = $derived(
     safeAnalysisReturn(page.url.searchParams.get('return_to')),
   );
-  const primaryOptions = $derived(
-    view.models.filter((m) => m.enabled && m.available && isPrimaryModel(m)),
-  );
+  const primaryOptions = $derived(primaryModelOptions(view.models));
   const secondaryOptions = $derived(
     view.models.filter(
       (m) =>

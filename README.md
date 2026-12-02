@@ -48,7 +48,7 @@ Cycrioはホーム画面へ追加してPWAとして起動できます。iPhone�
 | 接続                     | 方式・対象                                                    |
 | ------------------------ | ------------------------------------------------------------- |
 | Gmail / Google Workspace | Gmail MCP・OAuthによる読み取り。[設定ガイド](docs/gmail-mcp.md) |
-| Outlook.com / Hotmail    | Microsoft Graph・OAuth。個人Microsoftアカウント向け           |
+| Outlook.com / Hotmail    | Microsoft Graph・OAuth。個人Microsoftアカウント向け。[Entra の設定](docs/setup.md#outlook-の-microsoft-entra-設定) |
 | Fastmail                 | IMAP・専用アプリパスワード                                    |
 | FranklyMail              | JMAP・専用アプリパスワード。[設定ガイド](docs/franklymail-jmap.md) |
 | 汎用IMAP                 | TLS対応の公開メールサーバー。主要サービスの接続プリセットあり |
@@ -56,6 +56,8 @@ Cycrioはホーム画面へ追加してPWAとして起動できます。iPhone�
 Yahoo!メール（日本／海外）、iCloud Mail、OCN、BIGLOBE、So-net、@niftyなどはIMAPのプリセットから接続できます。利用プラン・IMAP有効化・アプリパスワードなどの条件は、接続画面の案内で確認してください。
 
 Microsoft 365の職場・学校アカウントは、現在のOutlook OAuth接続の対象外です。アプリへのGoogleログインと、Gmailの読み取り許可は別々に設定します。
+
+Gmailは検索結果から一部除外された可能性を取り込み状況と履歴に表示し、Googleが返したメールを取り込みます。連携を解除した接続は再接続できます。不要になった接続は **接続設定を削除** で資格情報を消去でき、取り込み・解析・契約の履歴は引き続き参照できます。 [メール接続の設定と操作](docs/setup.md#4-本人がメールを接続する)
 
 ## データの扱い
 
@@ -104,7 +106,7 @@ DBの初期化・migration、ローカルHatchet、Worker用トークン、初�
 | DB               | PostgreSQL。所有者分離、暗号化資格情報、処理・原価台帳                            |
 | ジョブ           | ローカルはHatchet Lite、本番向け構成はHatchet Cloudへ接続                         |
 | アプリ認証       | Clerk。Googleログイン限定・利用許可制                                             |
-| AI               | 一次判定はTypeSafe（Jev）またはLiquid AI、二次抽出はOpenRouter / OpenAI / Anthropic。Gmailは適格性を確認したTypeSafeとOpenRouterに限定 |
+| AI               | 一次判定はTypeSafe Jev 1.14またはLiquid AI D1（最新版は `d1.2` / `d1.2-ultra`）、二次抽出はOpenRouter / OpenAI / Anthropic。GmailはTypeSafe Jev 1.14と適格性を確認した固定OpenRouter ZDR配信先を使用 |
 | アプリからの送信 | Resendのメール通知、OneSignalのPush通知。本人同意・端末登録・配信台帳で管理         |
 
 ```text
@@ -124,14 +126,17 @@ compose.production.yaml      本番向けAPI・Worker構成
 | ガイド                                                    | 内容                                                   |
 | --------------------------------------------------------- | ------------------------------------------------------ |
 | [初期設定](docs/setup.md)                                 | Clerk・利用許可、メールOAuth、AI設定、取り込みの開始   |
+| [Gmail MCP](docs/gmail-mcp.md)                            | Google Cloud OAuth、AIへの送信許可、利用枠、取り込みの再開 |
 | [開発・検証](docs/development.md)                         | Makeコマンド、テスト、合成評価、ログとトラブルシュート |
 | [運用・復元](docs/operations.md)                          | 永続データ、暗号化鍵、復元訓練、本番向け構成、Webhook  |
 | [Healthchecks.io監視](docs/healthchecks.md)               | アプリからの定期heartbeat送信、Ping URL設定、停止時の扱い |
+| [PostHog監視](docs/posthog.md)                            | エラーの確認とクローズ、ソースマップ、稼働・利用状況の計測 |
 | [本番デプロイ](docs/production.md)                       | Coolify、専用DB、初回設定、更新・切り戻し             |
 | [本番環境の構成](docs/production-architecture.md)        | 配置図、公開先、DB接続・権限分離、初期設定の範囲     |
 | [通知](docs/notifications.md)                            | 通知設定、配信管理、再送防止、Webhookによる配信確認    |
 | [契約変更の予約反映](docs/scheduled-changes.md)           | 効力日の確認、予約・取消、競合時の再確認、変更履歴     |
 | [AI費用の上限](docs/ai-budgets.md)                       | 管理者向け月額上限、原価不明時の停止、適用範囲        |
+| [モデル料金調査](docs/price-research.md)                  | 調査対象、公式情報の確認、調査原価、再計算              |
 | [退会とデータ削除](docs/user-erasure.md)                 | 受付、個人データ削除、匿名原価・監査の保持            |
 | [サービスロゴの出典](web/static/brand/services/README.md) | 公式画像・Simple Icons・ローカル配信の方針             |
 | [作業規約](AGENTS.md)                                     | コーディング・テスト・変更時のルール                   |
