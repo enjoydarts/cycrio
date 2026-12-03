@@ -292,6 +292,8 @@
         view={{ page: overview, status: 'ready', error: null }}
       />{:else}<Subscriptions />{/if}
   </AppShell>
+{:else if mode === 'candidate-attach'}
+  <main><AnalysisInbox /></main>
 {:else if mode === 'mail-frankly'}
   <main>
     {#if fixturePage.url.pathname === '/analysis'}<AnalysisInbox />{:else}

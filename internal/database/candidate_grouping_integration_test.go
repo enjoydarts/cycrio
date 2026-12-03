@@ -53,6 +53,44 @@ func TestCandidateGroupingCanonicalEvidenceAndDecisions(t *testing.T) {
 	}
 }
 
+func TestCandidateGroupingAttachRemovesOnlySelectedSources(t *testing.T) {
+	f := processingSetup(t)
+	ctx := context.Background()
+	repo := NewSubscriptionRepository(f.runtime.pool)
+	event := ai.Event{Service: "Example", EventType: "renewal"}
+	automationResult(t, f, event)
+	automationResult(t, f, event)
+	contract, err := repo.Create(ctx, f.owner, subscriptionInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := subscriptions.AnalysisFilter{Limit: 20}
+	page, err := repo.Candidates(ctx, f.owner, filter)
+	if err != nil || page.Total != 1 || len(page.Candidates) != 1 || page.Candidates[0].RelatedCount != 2 {
+		t.Fatal("expected one row for two pending sources", page, err)
+	}
+	first := page.Candidates[0]
+	contract, err = repo.AttachSource(ctx, f.owner, contract.ID, subscriptions.SourceInput{ExpectedVersion: contract.Version, SourceResultID: first.ResultID, SourceEventIndex: first.EventIndex, Confirmed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repo.Candidate(ctx, f.owner, first.ResultID, first.EventIndex); !errors.Is(err, subscriptions.ErrNotFound) {
+		t.Fatal("attached source is still pending", err)
+	}
+	page, err = repo.Candidates(ctx, f.owner, filter)
+	if err != nil || page.Total != 1 || len(page.Candidates) != 1 || page.Candidates[0].ResultID == first.ResultID || page.Candidates[0].RelatedCount != 1 {
+		t.Fatal("expected only the other source to remain in the group", page, err)
+	}
+	last := page.Candidates[0]
+	if _, err = repo.AttachSource(ctx, f.owner, contract.ID, subscriptions.SourceInput{ExpectedVersion: contract.Version, SourceResultID: last.ResultID, SourceEventIndex: last.EventIndex, Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	page, err = repo.Candidates(ctx, f.owner, filter)
+	if err != nil || page.Total != 0 || len(page.Candidates) != 0 {
+		t.Fatal("fully attached group is still pending", page, err)
+	}
+}
+
 func TestCandidateGroupingApprovedAliasesAndAttachRollback(t *testing.T) {
 	f := processingSetup(t)
 	ctx := context.Background()

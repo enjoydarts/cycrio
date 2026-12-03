@@ -118,6 +118,10 @@
   const selectionBlocked = $derived(
     busy || selecting || uncertain || action !== null,
   );
+  const groupTotal = $derived(
+    related.page?.total ?? candidate.related_count ?? 1,
+  );
+  const remaining = $derived(Math.max(0, groupTotal - selected.length));
   const pageSelectedCount = $derived(
     related.page?.candidates.filter((row) =>
       selected.some(
@@ -213,7 +217,20 @@
   {/if}
   {#if (candidate.related_count ?? 1) > 1 && action === null}
     <section class="related" aria-label="関連メールの比較">
-      <p role="status">選択中 {selected.length} 件</p>
+      <p role="status">
+        確認待ち {groupTotal} 件のうち {selected.length} 件を選択中
+      </p>
+      {#if remaining > 0}<p class="muted">
+          未選択の {remaining} 件は確認一覧に残ります。
+        </p>{/if}
+      {#if groupTotal <= 100 && remaining > 0}
+        <Button
+          type="button"
+          wrap
+          disabled={selectionBlocked}
+          onclick={selectAllRelated}>{groupTotal} 件すべてを選択</Button
+        >
+      {/if}
       <details>
         <summary
           >{candidate.mail_count > 1
@@ -245,7 +262,6 @@
               pageSelectedCount < related.page.candidates.length}
             disabled={selectionBlocked}
             busy={selecting}
-            totalCount={related.page.total}
             onTogglePage={(checked) =>
               changedSelection(
                 selection.togglePage(related.page!.candidates, checked),
@@ -254,9 +270,6 @@
               selection.clear();
               changedSelection(true);
             }}
-            onSelectAll={related.page.total <= 100
-              ? selectAllRelated
-              : undefined}
           />
           {#if related.page.total > 100}<p class="muted">
               一度に選択できるのは100件までです。ページごとに選択してください。
@@ -362,7 +375,8 @@
     </section>
   {/if}
   {#if source && action}<p class="notice">
-      選択したメール：{1 + (source.additional_sources?.length ?? 0)} 件
+      選択した候補 {1 + (source.additional_sources?.length ?? 0)} 件
+      {#if remaining > 0}。未選択の {remaining} 件は確認一覧に残ります。{/if}
     </p>{/if}
   {#if action === 'create'}
     <SubscriptionForm

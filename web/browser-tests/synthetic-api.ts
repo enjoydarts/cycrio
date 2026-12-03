@@ -9,6 +9,7 @@ import { integrationProfileFixture } from './integration-profile-fixture.ts';
 import { scheduledChangesFixture } from './scheduled-changes-fixture.ts';
 import { healthchecksFixture } from './healthchecks-fixture.ts';
 import { apiTokensFixture } from './api-tokens-fixture.ts';
+import { candidateAttachFixture } from './candidate-attach-fixture.ts';
 import { changeEvidence } from '../src/lib/subscription-changes-fixtures.ts';
 
 type Trace = {
@@ -90,6 +91,8 @@ export function installAPI(mode: string, initial: Subscription) {
   const apiTokens = mode.startsWith('api-tokens')
     ? apiTokensFixture(mode)
     : null;
+  const candidateAttach =
+    mode === 'candidate-attach' ? candidateAttachFixture(initial) : null;
   const budgets = mode.startsWith('budget') ? budgetFixture(mode) : null;
   window.browserTest = { requests: [], errors: [], saved: null };
   const notifications = mode.startsWith('notifications')
@@ -184,6 +187,8 @@ export function installAPI(mode: string, initial: Subscription) {
         return erasure(url, method, body);
       if (apiTokens && url.origin === location.origin)
         return apiTokens(url, method, body);
+      if (candidateAttach && url.origin === location.origin)
+        return candidateAttach(url, method, body);
       if (integration && url.origin === location.origin)
         return integration(url, method, body);
       if (

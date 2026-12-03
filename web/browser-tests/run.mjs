@@ -199,6 +199,47 @@ async function apiTokenProbe(width) {
   await layout();
   return { width, scenarios: ['api-tokens'], status: 'pass' };
 }
+async function candidateAttachProbe(width) {
+  await visit('candidate-attach', width);
+  const dialog = 'document.querySelector("dialog[open]")';
+  const confirmation = `${dialog}.querySelector('section.attach input[type="checkbox"]')`;
+  async function attachSelected() {
+    await click(button('既存のサブスクに紐付ける'));
+    const radio = `${dialog}?.querySelector('input[type="radio"]')`;
+    await wait(`${radio} != null`);
+    await click(radio);
+    await click(confirmation);
+    await click(button('確認したサブスクへ紐付ける'));
+    await wait(`${dialog} === null`);
+  }
+  await wait(`${button('確認する')} != null`);
+  await click(button('確認する'));
+  await wait(
+    `${dialog}?.innerText.includes('未選択の 2 件は確認一覧に残ります')`,
+  );
+  await layout();
+  await attachSelected();
+  await wait('document.body.innerText.includes("関連メール 2 件")');
+  await click(button('確認する'));
+  await click(button('2 件すべてを選択'));
+  const sameContract = `Array.from(${dialog}.querySelectorAll('label')).find(label => label.innerText.includes('選択したメールは同じ契約'))?.querySelector('input')`;
+  await wait(`${sameContract} != null`);
+  assert.equal(
+    await js(`return ${button('既存のサブスクに紐付ける')}.disabled`),
+    true,
+  );
+  await click(sameContract);
+  await attachSelected();
+  await wait('document.body.innerText.includes("確認待ちの候補はありません")');
+  assert.deepEqual(
+    await js(
+      'return window.browserTest.requests.filter(r => r.method === "POST").map(r => 1 + (r.body.additional_sources?.length ?? 0))',
+    ),
+    [1, 2],
+  );
+  await layout();
+  return { width, scenario: 'candidate-attach', status: 'pass' };
+}
 async function layout() {
   assert.equal(
     await js('return document.documentElement.scrollWidth>innerWidth'),
@@ -288,6 +329,7 @@ try {
         params: { width, height: 1100, deviceScaleFactor: 1, mobile: false },
       });
       results.push(await apiTokenProbe(width));
+      results.push(await candidateAttachProbe(width));
     }
     results.push(
       await runSubscriptionsLayoutProbe(
