@@ -101,6 +101,7 @@ func NewHandler(config bootstrap.Config, verifier auth.Verifier, lookup Principa
 	registerMailProcessing(mux, settings.mailProcessing, protect)
 	registerMailAutomation(mux, settings.mailAutomation, protect)
 	registerSubscriptions(mux, settings.subscriptions, protect)
+	registerServiceLogos(mux, settings.serviceLogos, protect)
 	registerSubscriptionAutomation(mux, settings.subscriptions, protect)
 	registerBilling(mux, settings.billing, protect)
 	registerBillingSchedule(mux, settings.billingSchedule, protect)

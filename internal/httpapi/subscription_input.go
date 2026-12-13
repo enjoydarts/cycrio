@@ -72,6 +72,8 @@ func readSubscriptionJSONOptional(w http.ResponseWriter, r *http.Request, target
 		in.PreserveTrialEndDate = !present
 		_, present = values["auto_renew"]
 		in.PreserveAutoRenew = !present
+		_, present = values["logo_domain"]
+		in.LogoDomainExplicit = present
 	}
 	return nil
 }

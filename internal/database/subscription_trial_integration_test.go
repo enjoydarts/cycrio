@@ -262,7 +262,7 @@ func TestSubscriptionTrialRenewalMigrationPreservesAndRefusesLoss(t *testing.T) 
 	if e != nil {
 		t.Fatal(e)
 	}
-	const snapshot = `SELECT md5((to_jsonb(s)-'trial_end_date'-'auto_renew')::text) FROM subscriptions s WHERE id=$1`
+	const snapshot = `SELECT md5((to_jsonb(s)-'trial_end_date'-'auto_renew'-'logo_domain')::text) FROM subscriptions s WHERE id=$1`
 	var before, after string
 	if e = f.runtime.pool.QueryRow(ctx, snapshot, s.ID).Scan(&before); e != nil {
 		t.Fatal(e)
@@ -285,6 +285,8 @@ func TestSubscriptionTrialRenewalMigrationPreservesAndRefusesLoss(t *testing.T) 
 	if _, e = p.DownTo(ctx, 32); e == nil {
 		t.Fatal("downgrade lost explicit false")
 	}
+	up, e = p.Up(ctx)
+	assertMigrationRange(t, up, e, 34, latestMigrationVersion)
 	current, e := r.Get(ctx, f.owner, s.ID)
 	if e != nil || current.AutoRenew == nil || *current.AutoRenew {
 		t.Fatal("refused downgrade lost fact", current, e)

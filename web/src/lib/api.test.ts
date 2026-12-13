@@ -145,6 +145,7 @@ const summaries = [
   'healthchecks',
   'posthog',
   'onesignal',
+  'logo_dev',
 ].map((provider) => ({
   provider,
   state: 'not_configured',

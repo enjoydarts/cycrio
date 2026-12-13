@@ -28,6 +28,7 @@ export type AppSession = {
   mailProcessingAPI: ReturnType<typeof createMailProcessingAPI>;
   notificationsAPI: NotificationsAPI;
   readonly pushController?: PushController;
+  readonly logoAPIBase?: string;
 };
 export function provideAppSession(session: AppSession) {
   setContext(appSession, session);

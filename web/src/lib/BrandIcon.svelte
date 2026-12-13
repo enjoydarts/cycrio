@@ -1,44 +1,85 @@
 <script lang="ts">
   import { resolveMailLogo, resolveServiceLogo } from './service-logos.ts';
+  import { getAppSession } from './app-context.ts';
+  import { createSubscriptionLogoLoader } from './subscription-logo.ts';
 
   let {
     name,
     provider,
     host,
+    subscriptionId,
+    logoDomain,
     size = 'large',
   }: {
     name?: string | null;
     provider?: string;
     host?: string;
+    subscriptionId?: string;
+    logoDomain?: string | null;
     size?: 'small' | 'medium' | 'large';
   } = $props();
 
   const logo = $derived(
     provider !== undefined
       ? resolveMailLogo(provider, host)
-      : resolveServiceLogo(name),
+      : (resolveServiceLogo(name) ?? resolveServiceLogo(logoDomain)),
   );
   const pixels = $derived({ small: 28, medium: 32, large: 42 }[size]);
-  let failed = $state(false);
+  let failed = $state(false),
+    remoteLogo = $state<string | null>(null);
+  let session: ReturnType<typeof getAppSession> | null = null;
+  try {
+    session = getAppSession();
+  } catch {
+    // BrandIcon is also used by isolated public and server-rendered views.
+  }
+  $effect(() => {
+    const id = subscriptionId;
+    const domain = logoDomain;
+    if (logo || !id || !domain || !session) return;
+    const abort = new AbortController();
+    let active = true;
+    const loader = createSubscriptionLogoLoader(
+      session.logoAPIBase ?? '',
+      session.token,
+    );
+    void loader
+      .load(id, abort.signal)
+      .then((url) => {
+        if (active) remoteLogo = url;
+      })
+      .catch(() => {
+        if (active) remoteLogo = null;
+      });
+    return () => {
+      active = false;
+      abort.abort();
+      loader.dispose();
+    };
+  });
   $effect(() => {
     name;
     provider;
     host;
+    subscriptionId;
+    logoDomain;
     failed = false;
+    remoteLogo = null;
   });
+  const imageSrc = $derived(logo?.src ?? remoteLogo);
 </script>
 
 <span
   class="brand-icon"
   class:small={size === 'small'}
   class:medium={size === 'medium'}
-  class:branded={logo !== null && !failed}
+  class:branded={imageSrc !== null && !failed}
   class:dark={logo?.background === 'dark' && !failed}
   aria-hidden="true"
 >
-  {#if logo && !failed}
+  {#if imageSrc && !failed}
     <img
-      src={logo.src}
+      src={imageSrc}
       alt=""
       width={pixels}
       height={pixels}

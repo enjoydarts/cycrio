@@ -122,7 +122,12 @@
                 >{#each report.upcoming as item (item.id)}<tr
                     ><td data-primary
                       ><strong class="service-heading"
-                        ><BrandIcon name={item.service} size="small" />
+                        ><BrandIcon
+                          name={item.service}
+                          subscriptionId={item.id}
+                          logoDomain={item.logo_domain}
+                          size="small"
+                        />
                         <a href={`/subscriptions/${item.id}`}
                           >{subscriptionTitle(item)}</a
                         ></strong

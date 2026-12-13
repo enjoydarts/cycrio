@@ -222,8 +222,12 @@
                       latest = null;
                       error = null;
                     }}
-                  /><BrandIcon name={s.service} size="small" /><span
-                    class="attach-name"
+                  /><BrandIcon
+                    name={s.service}
+                    subscriptionId={s.id}
+                    logoDomain={s.logo_domain}
+                    size="small"
+                  /><span class="attach-name"
                     ><strong>{subscriptionTitle(s)}</strong
                     >{#if s.display_name}<span class="secondary"
                         >{s.service}</span

@@ -26,7 +26,7 @@ type subscriptionRenamer interface {
 	Rename(context.Context, string, string, subscriptions.NameInput) (subscriptions.Subscription, error)
 }
 
-var subscriptionValueKeys = []string{"service", "plan", "amount", "currency", "interval_unit", "interval_count", "next_billing_date", "next_billing_mode", "status", "contract_kind", "effective_date", "access_end_date", "trial_end_date", "auto_renew"}
+var subscriptionValueKeys = []string{"service", "plan", "amount", "currency", "interval_unit", "interval_count", "next_billing_date", "next_billing_mode", "status", "contract_kind", "effective_date", "access_end_date", "trial_end_date", "auto_renew", "logo_domain"}
 var subscriptionLifecycleKeys = []string{"contract_kind", "effective_date", "access_end_date", "trial_end_date", "auto_renew"}
 
 func registerSubscriptions(mux *http.ServeMux, service SubscriptionService, protect protectFunc) {
@@ -76,7 +76,7 @@ func registerSubscriptions(mux *http.ServeMux, service SubscriptionService, prot
 	register("POST /v1/subscriptions", 201, false, func(w http.ResponseWriter, r *http.Request, owner string) (any, error) {
 		var in subscriptions.CreateInput
 		keys := append(append([]string{}, subscriptionValueKeys...), "request_id", "source_result_id", "source_event_index", "confirmed", "additional_sources")
-		optional := append(append([]string{}, subscriptionLifecycleKeys...), "additional_sources", "next_billing_mode")
+		optional := append(append([]string{}, subscriptionLifecycleKeys...), "additional_sources", "next_billing_mode", "logo_domain")
 		if e := readSubscriptionJSONOptional(w, r, &in, keys, optional, "service", "status", "request_id", "confirmed", "contract_kind", "additional_sources"); e != nil {
 			return nil, e
 		}
@@ -90,7 +90,7 @@ func registerSubscriptions(mux *http.ServeMux, service SubscriptionService, prot
 	register("PUT /v1/subscriptions/{id}", 200, false, func(w http.ResponseWriter, r *http.Request, owner string) (any, error) {
 		var in subscriptions.UpdateInput
 		keys := append(append([]string{}, subscriptionValueKeys...), "expected_version", "confirmed", "next_billing_date_explicit")
-		if e := readSubscriptionJSONOptional(w, r, &in, keys, append(append([]string{}, subscriptionLifecycleKeys...), "next_billing_mode", "next_billing_date_explicit"), "service", "status", "expected_version", "confirmed", "contract_kind", "next_billing_date_explicit"); e != nil {
+		if e := readSubscriptionJSONOptional(w, r, &in, keys, append(append([]string{}, subscriptionLifecycleKeys...), "next_billing_mode", "next_billing_date_explicit", "logo_domain"), "service", "status", "expected_version", "confirmed", "contract_kind", "next_billing_date_explicit"); e != nil {
 			return nil, e
 		}
 		if in.ContractKind == "" {

@@ -40,6 +40,14 @@ test('all administration screens share the subscription header and contain purpo
   }
 });
 
+test('signed-out access page contains the public Logo.dev attribution', async () => {
+  const source = await readFile(
+    new URL('../routes/+layout.svelte', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /href="https:\/\/logo\.dev"/);
+});
+
 const navigation =
   'data:text/javascript,' +
   encodeURIComponent(
@@ -114,6 +122,7 @@ test('credential landing shows service statuses without mounting secret editors'
   assert.match(html, /Outlook/);
   assert.match(html, /Clerk Backend API/);
   assert.match(html, /退会時のClerkユーザー削除/);
+  assert.match(html, /Logo\.dev/);
   assert.match(html, /操作履歴/);
 });
 test('one selected credential editor is available without exposing other provider forms', async () => {

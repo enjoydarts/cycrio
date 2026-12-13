@@ -1,4 +1,5 @@
 import type { TokenProvider } from './api.ts';
+import { normalizeSubscriptionLogoDomain } from './subscription-logo-domain.ts';
 import {
   normalizeDisplayName,
   parseDisplayName,
@@ -34,6 +35,7 @@ export type SubscriptionValues = {
   trial_end_date?: string | null;
   auto_renew?: boolean | null;
   service: string;
+  logo_domain?: string | null;
   plan: string | null;
   amount: string | null;
   currency: string | null;
@@ -156,6 +158,13 @@ export function parseValues(value: unknown): SubscriptionValues {
           ),
         }),
     service: label(v.service),
+    ...(v.logo_domain === undefined
+      ? {}
+      : {
+          logo_domain: nullable(v.logo_domain, (x) =>
+            normalizeSubscriptionLogoDomain(text(x, 253)),
+          ),
+        }),
     plan: nullable(v.plan, label),
     amount,
     currency,

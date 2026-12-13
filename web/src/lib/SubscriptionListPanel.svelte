@@ -30,8 +30,11 @@
     ) || '取得元情報なし';
 </script>
 
-{#snippet brand(item: Subscription)}<ServiceAvatar name={item.service} /><span
-    class="brand-text"
+{#snippet brand(item: Subscription)}<ServiceAvatar
+    name={item.service}
+    subscriptionId={item.id}
+    logoDomain={item.logo_domain}
+  /><span class="brand-text"
     ><strong>{subscriptionTitle(item)}</strong>{#if item.display_name}<small
         >{item.service}</small
       >{/if}<small>{item.plan ?? 'プラン不明'}</small

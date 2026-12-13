@@ -22,6 +22,7 @@ type subscriptionFixture struct {
 	calls    int
 	owner    string
 	create   subscriptions.CreateInput
+	update   subscriptions.UpdateInput
 	filter   subscriptions.Filter
 	analysis subscriptions.AnalysisFilter
 	err      error
@@ -56,6 +57,7 @@ func (f *subscriptionFixture) Create(_ context.Context, owner string, in subscri
 }
 func (f *subscriptionFixture) Update(_ context.Context, owner, id string, in subscriptions.UpdateInput) (subscriptions.Subscription, error) {
 	f.record(owner)
+	f.update = in
 	return subscriptions.Subscription{ID: id, Values: in.Values}, f.err
 }
 func (f *subscriptionFixture) AttachSource(_ context.Context, owner, id string, in subscriptions.SourceInput) (subscriptions.Subscription, error) {
@@ -166,6 +168,37 @@ func TestSubscriptionHTTPStrictMutationInput(t *testing.T) {
 		w := credentialRequest(subscriptionHandler(f, "user"), "PUT", "/v1/subscriptions/"+subscriptionUUID, body, "Bearer valid", "http://localhost:3100", "application/json")
 		if w.Code != 400 || f.calls != 0 {
 			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestSubscriptionHTTPLogoDomainOptionalAndValidated(t *testing.T) {
+	create := strings.Replace(subscriptionCreateBody, `"confirmed":true`, `"confirmed":true,"logo_domain":" WWW.Example.COM. "`, 1)
+	f := &subscriptionFixture{}
+	w := credentialRequest(subscriptionHandler(f, "user"), "POST", "/v1/subscriptions", create, "Bearer valid", "http://localhost:3100", "application/json")
+	if w.Code != 201 || f.create.LogoDomain == nil || *f.create.LogoDomain != " WWW.Example.COM. " {
+		t.Fatal(w.Code, w.Body.String(), f.create)
+	}
+	for _, domain := range []string{"http://example.com", "localhost", "127.0.0.1", "example.com/path"} {
+		invalid := strings.Replace(subscriptionCreateBody, `"confirmed":true`, `"confirmed":true,"logo_domain":"`+domain+`"`, 1)
+		f := &subscriptionFixture{}
+		w := credentialRequest(subscriptionHandler(f, "user"), "POST", "/v1/subscriptions", invalid, "Bearer valid", "http://localhost:3100", "application/json")
+		if w.Code != 400 || f.calls != 0 {
+			t.Fatalf("domain %q accepted: %d %s", domain, w.Code, w.Body.String())
+		}
+	}
+	for _, tc := range []struct {
+		body     string
+		explicit bool
+	}{
+		{subscriptionUpdateBody, false},
+		{strings.Replace(subscriptionUpdateBody, `"expected_version":1`, `"logo_domain":null,"expected_version":1`, 1), true},
+		{strings.Replace(subscriptionUpdateBody, `"expected_version":1`, `"logo_domain":"example.com","expected_version":1`, 1), true},
+	} {
+		f := &subscriptionFixture{}
+		w := credentialRequest(subscriptionHandler(f, "user"), "PUT", "/v1/subscriptions/"+subscriptionUUID, tc.body, "Bearer valid", "http://localhost:3100", "application/json")
+		if w.Code != 200 || f.update.LogoDomainExplicit != tc.explicit {
+			t.Fatalf("update %s: %d %s explicit=%v", tc.body, w.Code, w.Body.String(), f.update.LogoDomainExplicit)
 		}
 	}
 }

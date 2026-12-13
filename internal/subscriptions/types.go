@@ -18,6 +18,7 @@ var (
 
 type Values struct {
 	ContractKind    string  `json:"contract_kind,omitempty"`
+	LogoDomain      *string `json:"logo_domain,omitempty"`
 	EffectiveDate   *string `json:"effective_date,omitempty"`
 	AccessEndDate   *string `json:"access_end_date,omitempty"`
 	TrialEndDate    *string `json:"trial_end_date"`
@@ -69,6 +70,7 @@ type UpdateInput struct {
 	PreserveLifecycle       bool  `json:"-"`
 	PreserveTrialEndDate    bool  `json:"-"`
 	PreserveAutoRenew       bool  `json:"-"`
+	LogoDomainExplicit      bool  `json:"-"`
 	NextBillingDateExplicit bool  `json:"next_billing_date_explicit,omitempty"`
 	ExpectedVersion         int64 `json:"expected_version"`
 	Confirmed               bool  `json:"confirmed"`

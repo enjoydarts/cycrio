@@ -80,6 +80,7 @@ func run() error {
 	defer reporter.Close()
 	integrationService := integrations.NewService(database.NewIntegrationRepository(pool, keyring, config.Issuer()), credentialService, integrations.NewResendSender(nil))
 	subscriptionRepository := database.NewSubscriptionRepository(pool)
+	serviceLogoOption := httpapi.WithServiceLogos(database.NewServiceLogoRepository(pool, keyring))
 	billingRepository := database.NewBillingRepository(pool)
 	billingScheduleRepository := database.NewBillingScheduleRepository(pool)
 	overviewRepository := database.NewOverviewRepository(pool)
@@ -98,7 +99,7 @@ func run() error {
 		Addr: addr,
 		Handler: httpapi.NewHandler(config, verifier, store.FindPrincipal, pool.Ping,
 			httpapi.WithUserErasure(database.NewErasureRepository(pool, keyring)),
-			exchangeRatesOption, budgetOption, telemetryOption, pushOption, externalAPIOption,
+			exchangeRatesOption, budgetOption, telemetryOption, pushOption, externalAPIOption, serviceLogoOption,
 			httpapi.WithNotifications(notificationRepository), httpapi.WithOverview(overviewRepository),
 			httpapi.WithReports(reportsRepository), httpapi.WithIntegrations(integrationService),
 			httpapi.WithCredentials(credentialService), httpapi.WithModelCatalog(catalogruntime.New(pool, keyring)),

@@ -114,6 +114,24 @@ func TestHealthchecksPingURLIsValidatedEncryptedAndNeverReturned(t *testing.T) {
 	}
 }
 
+func TestLogoDevCredentialIsEncryptedAndPublishableKeyIsRejected(t *testing.T) {
+	s, r := testService(t)
+	ctx := context.Background()
+	actor := uuid.NewString()
+	if _, err := s.Put(ctx, actor, "logo_dev", 0, "pk_synthetic_public_logo_key"); !errors.Is(err, ErrInvalid) || r.calls != 0 {
+		t.Fatal("publishable key reached storage", err)
+	}
+	const secret = "sk_synthetic_secret_logo_key"
+	summary, err := s.Put(ctx, actor, "logo_dev", 0, secret)
+	if err != nil || summary.Provider != "logo_dev" || bytes.Contains(r.version.Envelope.Ciphertext, []byte(secret)) {
+		t.Fatal("logo API key was not encrypted", summary, err)
+	}
+	plain, err := s.Resolve(ctx, r.version.ID)
+	if err != nil || string(plain) != secret {
+		t.Fatal("could not resolve key", err)
+	}
+}
+
 func TestPosthogConfigurationIsValidatedAndEncrypted(t *testing.T) {
 	s, r := testService(t)
 	ctx := context.Background()

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { runPushProbe } from './push-probe.mjs';
 import { runPushInvitationProbe } from './push-invitation-probe.mjs';
 import { runSubscriptionsLayoutProbe } from './subscriptions-layout-probe.mjs';
+import { runSubscriptionLogoProbe } from './subscription-logo-probe.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import {
   runTelemetryProbe,
@@ -359,6 +360,17 @@ try {
       results.push(await apiTokenProbe(width));
       results.push(await candidateAttachProbe(width));
     }
+    results.push(
+      await runSubscriptionLogoProbe({
+        api,
+        session,
+        visit,
+        js,
+        wait,
+        layout,
+        screenshot,
+      }),
+    );
     results.push(
       await runSubscriptionsLayoutProbe(
         api,

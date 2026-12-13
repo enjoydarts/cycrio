@@ -228,7 +228,11 @@
     </div>{:else if view.page}{@const s = view.page}
     {#if embedded}<header class="titlebar">
         <div>
-          {#if embedded}<ServiceAvatar name={s.service} />{/if}
+          {#if embedded}<ServiceAvatar
+              name={s.service}
+              subscriptionId={s.id}
+              logoDomain={s.logo_domain}
+            />{/if}
           <h1>{subscriptionTitle(s)}</h1>
           {#if s.display_name}<p class="muted">{s.service}</p>{/if}
           <p>{s.plan ?? 'プラン不明'}</p>

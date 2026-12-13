@@ -191,6 +191,7 @@
     scope: 1,
     token: async () => 'synthetic',
     onDenied: denied,
+    logoAPIBase: mode === 'subscription-logos' ? '/synthetic' : undefined,
     mailAPI:
       mode === 'mail-frankly'
         ? mailAPI
@@ -278,7 +279,7 @@
   }}
 />
 
-{#if mode === 'mobile-overview' || mode === 'mobile-subscriptions'}
+{#if mode === 'mobile-overview' || mode === 'mobile-subscriptions' || mode === 'subscription-logos'}
   <AppShell
     user={{ id: initial.id, role: 'user' }}
     pathname={mode === 'mobile-overview' ? '/' : fixturePage.url.pathname}

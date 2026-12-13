@@ -24,6 +24,15 @@ test('known services render a local decorative image with fixed intrinsic dimens
   assert.doesNotMatch(html, /https?:/);
 });
 
+test('an explicitly saved domain uses the existing local domain mapping before the external logo fallback', async () => {
+  const { default: BrandIcon } = await import('./BrandIcon.svelte');
+  const html = render(BrandIcon, {
+    props: { name: 'Unlisted Music Service', logoDomain: 'spotify.com' },
+  }).body;
+  assert.match(html, /<img[^>]*src="\/service-logos\/spotify\.svg"/);
+  assert.doesNotMatch(html, /https?:|blob:/);
+});
+
 test('The X Subscription renders the X image at list and detail sizes', async () => {
   const { default: BrandIcon } = await import('./BrandIcon.svelte');
   for (const [size, pixels] of [

@@ -1,6 +1,7 @@
 package subscriptions
 
 import (
+	"net"
 	"regexp"
 	"slices"
 	"strings"
@@ -9,16 +10,58 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"golang.org/x/net/idna"
 )
 
 var decimal = regexp.MustCompile(`^[0-9]{1,24}(\.[0-9]{1,12})?$`)
 var currency = regexp.MustCompile(`^[A-Z]{3}$`)
+var domainLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// NormalizeLogoDomain accepts a public DNS hostname and returns its canonical
+// ASCII form for the logo provider. Callers never provide a URL to fetch.
+func NormalizeLogoDomain(value *string) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	domain := strings.TrimSpace(*value)
+	domain = strings.TrimSuffix(domain, ".")
+	if domain == "" {
+		return nil, ErrInvalid
+	}
+	domain, err := idna.Lookup.ToASCII(domain)
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	domain = strings.ToLower(domain)
+	if len(domain) > 253 || net.ParseIP(domain) != nil {
+		return nil, ErrInvalid
+	}
+	labels := strings.Split(domain, ".")
+	if len(labels) < 2 {
+		return nil, ErrInvalid
+	}
+	for _, label := range labels {
+		if len(label) > 63 || !domainLabel.MatchString(label) {
+			return nil, ErrInvalid
+		}
+	}
+	last := labels[len(labels)-1]
+	if !strings.ContainsAny(last, "abcdefghijklmnopqrstuvwxyz") || slices.Contains([]string{"example", "invalid", "localhost", "local", "test", "internal", "home", "lan", "onion"}, last) {
+		return nil, ErrInvalid
+	}
+	return &domain, nil
+}
 
 func ValidID(id string) bool { return uuid.Validate(id) == nil && len(id) == 36 }
 func validLabel(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) >= 1 && utf8.RuneCountInString(s) <= 200
 }
 func Normalize(v Values) (Values, error) {
+	logoDomain, logoDomainErr := NormalizeLogoDomain(v.LogoDomain)
+	if logoDomainErr != nil {
+		return Values{}, logoDomainErr
+	}
+	v.LogoDomain = logoDomain
 	if !slices.Contains([]string{"", "automatic", "manual"}, v.NextBillingMode) {
 		return Values{}, ErrInvalid
 	}

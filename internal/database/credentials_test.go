@@ -89,7 +89,7 @@ func TestCredentialLifecycleAndNoResurrection(t *testing.T) {
 	repo := NewCredentialRepository(pool)
 	service := credentials.NewService(repo, keys)
 	summaries, err := service.List(ctx)
-	if err != nil || len(summaries) != 15 {
+	if err != nil || len(summaries) != 16 {
 		t.Fatal("seeded providers", err)
 	}
 	for _, s := range summaries {

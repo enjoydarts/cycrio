@@ -8,14 +8,14 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-const latestMigrationVersion = 57
+const latestMigrationVersion = 59
 
 // Budget tables first exist in v35 and are not legacy records in snapshots
 // compared against earlier schemas. Exclude only these explicit new tables;
 // empty legacy tables must remain covered by the record comparisons.
 func preBudgetMigrationTable(table string) bool {
 	switch table {
-	case "api_tokens", "gmail_ai_eligibility", "gmail_ai_eligibility_audit", "gmail_mcp_account_bindings", "gmail_mcp_project_usage", "gmail_mcp_owner_usage", "typesafe_provider_holds":
+	case "api_tokens", "gmail_ai_eligibility", "gmail_ai_eligibility_audit", "gmail_mcp_account_bindings", "gmail_mcp_project_usage", "gmail_mcp_owner_usage", "typesafe_provider_holds", "external_service_logos":
 		return false
 	case "notification_review_pending", "notification_review_state", "notification_review_runs", "notification_review_seen", "notification_review_sources", "healthchecks_ping_schedule", "push_devices", "push_device_challenges", "push_device_requests", "notification_push_targets":
 		return false
@@ -59,7 +59,7 @@ func assertMigrationRange(t *testing.T, results []*goose.MigrationResult, err er
 func mailConnectionMigrationColumns(table string) []string {
 	switch table {
 	case "subscriptions":
-		return []string{"display_name", "next_billing_mode", "deleted_at", "deleted_expected_version", "contract_kind", "effective_date", "access_end_date", "trial_end_date", "auto_renew"}
+		return []string{"display_name", "next_billing_mode", "deleted_at", "deleted_expected_version", "contract_kind", "effective_date", "access_end_date", "trial_end_date", "auto_renew", "logo_domain"}
 	case "subscription_sources":
 		return []string{"affects_billing_anchor"}
 	case "mail_accounts":
@@ -83,5 +83,5 @@ func mailConnectionMigrationColumns(table string) []string {
 
 // These provider registrations and the initial Jev price postdate the
 // cross-migration snapshots. Keep checking every legacy row in those tables.
-const legacyProviderSeedFilter = `COALESCE(to_jsonb(t)->>'provider','') NOT IN ('clerk_webhook','resend_webhook','gmail_oauth','outlook_oauth','clerk_backend','healthchecks','posthog','onesignal','typesafe','gmail_mcp_oauth')
+const legacyProviderSeedFilter = `COALESCE(to_jsonb(t)->>'provider','') NOT IN ('clerk_webhook','resend_webhook','gmail_oauth','outlook_oauth','clerk_backend','healthchecks','posthog','onesignal','typesafe','gmail_mcp_oauth','logo_dev')
  AND COALESCE(to_jsonb(t)->>'id','')<>'bc5d36f1-cc42-4d7d-9c84-a156115be272'`

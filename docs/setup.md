@@ -84,6 +84,12 @@ OpenRouterでは条件に適合する配信先を選びます。二次の確認�
 
 料金調査も、トークン料金と検索料金を合算してシステム処理の推定原価に含めます。古い調査の原価を再計算する手順と、不足データ・検索料金配賦の扱いは[料金調査の原価](price-research.md#調査にかかった原価)を参照してください。
 
+### 外部サービスロゴ
+
+管理者は「設定 → API キー → Logo.dev」で、Logo.devのSecret key（`sk_`で始まる値）を登録できます。Communityプランで商用利用する場合は、Logo.devの管理画面に出典リンクを掲載した公開ページを登録します。[APIキーの発行](https://www.logo.dev/docs/platform/api-keys)・[出典リンクの要件](https://www.logo.dev/docs/platform/attribution)
+
+利用者はサブスクの作成・編集で、公式サイトのドメイン（例 `example.com`）を入力できます。ドメインが分からない場合は「Logo.devでロゴを探す」を押し、候補の名称とドメインを確認して選びます。既存プリセットを優先し、外部画像を取得できない場合は汎用アイコンを表示します。取得済みのロゴはCycrioで最大30日間再利用します。画像の取得には外部APIの利用枠を消費します。[Logo.devの料金と自前配信条件](https://www.logo.dev/pricing)
+
 ## 3. メールOAuthアプリを準備する
 
 Gmail / Google Workspace・Outlookを使う場合は、管理者が各サービスでOAuthアプリを作成し、**設定 → API キー** に登録します。本人はメール連携の画面から認可します。

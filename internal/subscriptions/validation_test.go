@@ -38,6 +38,39 @@ func TestNormalizeValues(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeLogoDomain(t *testing.T) {
+	for input, expected := range map[string]string{
+		" example.com ":         "example.com",
+		"WWW.Example.COM.":      "www.example.com",
+		"xn--bcher-kva.com": "xn--bcher-kva.com",
+		"例え.jp":              "xn--r8jz45g.jp",
+	} {
+		got, err := NormalizeLogoDomain(ptr(input))
+		if err != nil || got == nil || *got != expected {
+			t.Fatalf("NormalizeLogoDomain(%q) = %v, %v, want %q", input, got, err, expected)
+		}
+	}
+	for _, input := range []string{
+		"", "example", "localhost", "foo.local", "foo.test", "foo.invalid", "foo.example",
+		"http://example.com", "example.com/path", "example.com:443", "user@example.com",
+		"127.0.0.1", "[::1]", "-bad.example", "bad-.example", "bad..example", "bad_name.example",
+		"bad.example/\n",
+	} {
+		if got, err := NormalizeLogoDomain(ptr(input)); err != ErrInvalid || got != nil {
+			t.Fatalf("NormalizeLogoDomain(%q) = %v, %v, want ErrInvalid", input, got, err)
+		}
+	}
+	if got, err := NormalizeLogoDomain(nil); err != nil || got != nil {
+		t.Fatalf("NormalizeLogoDomain(nil) = %v, %v", got, err)
+	}
+	values := validValues()
+	values.LogoDomain = ptr(" WWW.Example.COM. ")
+	got, err := Normalize(values)
+	if err != nil || got.LogoDomain == nil || *got.LogoDomain != "www.example.com" {
+		t.Fatalf("Normalize logo domain = %v, %v", got.LogoDomain, err)
+	}
+}
 func TestNormalizeRejectsInvalidValues(t *testing.T) {
 	cases := map[string]func(*Values){
 		"blank service": func(v *Values) { v.Service = " \t" }, "long service": func(v *Values) { v.Service = strings.Repeat("x", 201) },

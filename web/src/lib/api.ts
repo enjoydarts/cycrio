@@ -21,6 +21,7 @@ export const credentialProviders = [
   'healthchecks',
   'posthog',
   'onesignal',
+  'logo_dev',
 ] as const;
 export type CredentialProvider = (typeof credentialProviders)[number];
 export type CredentialSummary = {

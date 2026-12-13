@@ -79,6 +79,7 @@
     mailSyncAPI: createMailSyncAPI(PUBLIC_API_BASE_URL),
     mailProcessingAPI: createMailProcessingAPI(PUBLIC_API_BASE_URL),
     notificationsAPI,
+    logoAPIBase: PUBLIC_API_BASE_URL,
     get pushController() {
       return pushController;
     },
@@ -209,4 +210,20 @@
     mountAuth={(node, signup) =>
       controller?.mountAuth(node, signup) ?? (() => {})}
   />
+  <footer class="logo-attribution">
+    一部のサービスロゴは <a
+      href="https://logo.dev"
+      target="_blank"
+      rel="noreferrer">Logo.dev</a
+    >が提供しています。
+  </footer>
 {/if}
+
+<style>
+  .logo-attribution {
+    padding: 8px 16px;
+    color: #667085;
+    font-size: 12px;
+    text-align: center;
+  }
+</style>

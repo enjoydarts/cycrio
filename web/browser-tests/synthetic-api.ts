@@ -211,6 +211,71 @@ export function installAPI(mode: string, initial: Subscription) {
       )
         fail('Unexpected API origin or path');
       if (notifications) return notifications(url, method, body);
+      if (mode === 'subscription-logos') {
+        const logoPath = url.pathname.match(
+          /^\/synthetic\/v1\/subscriptions\/([0-9a-f-]{36})\/logo$/i,
+        );
+        if (method === 'GET' && logoPath) {
+          if (logoPath[1] === 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') {
+            const png = Uint8Array.from(
+              atob(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+              ),
+              (character) => character.charCodeAt(0),
+            );
+            return new Response(png, {
+              headers: { 'Content-Type': 'image/png' },
+            });
+          }
+          if (logoPath[1] === 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+            return new Response(null, { status: 404 });
+          return fail('Unexpected subscription logo request');
+        }
+        if (
+          method === 'GET' &&
+          url.pathname === '/synthetic/v1/subscriptions'
+        ) {
+          const services = [
+            {
+              id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+              service: 'Synthetic Remote Logo',
+              logo_domain: 'remote-logo.synthetic.example.com',
+            },
+            {
+              id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+              service: 'Synthetic Missing Logo',
+              logo_domain: 'missing-logo.synthetic.example.com',
+            },
+            {
+              id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+              service: 'ADDress',
+              logo_domain: 'address.synthetic.example.com',
+            },
+            {
+              id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+              service: 'Synthetic No Logo Domain',
+              logo_domain: null,
+            },
+          ].map((logo) => ({
+            ...initial,
+            ...logo,
+            plan: 'スタンダードプラン',
+            amount: '12980',
+            currency: 'JPY',
+            interval_unit: 'month',
+            interval_count: 1,
+            status: 'active',
+            next_billing_date: '2026-11-30',
+            next_billing_mode: 'automatic',
+          }));
+          return response({
+            subscriptions: services,
+            total: services.length,
+            limit: 20,
+            offset: 0,
+          });
+        }
+      }
       if (
         mode === 'mobile-subscriptions' &&
         method === 'GET' &&

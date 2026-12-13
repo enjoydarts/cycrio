@@ -21,6 +21,11 @@ export type CredentialsState = {
 export function validSecret(secret: string): boolean {
   return /^[\x21-\x7e]{8,4096}$/.test(secret);
 }
+export function serializeLogoDevCredential(secret: string): string {
+  if (!secret.startsWith('sk_') || !validSecret(secret))
+    throw new ApiError('invalid_request');
+  return secret;
+}
 export function serializeOneSignalCredential(fields: {
   app_id: string;
   api_key: string;
@@ -40,6 +45,14 @@ function validProviderSecret(provider: CredentialProvider, secret: string) {
   if (provider === 'gmail_mcp_oauth') {
     try {
       return serializeGmailMCPCredential(JSON.parse(secret)) === secret;
+    } catch {
+      return false;
+    }
+  }
+  if (provider === 'logo_dev') {
+    try {
+      serializeLogoDevCredential(secret);
+      return true;
     } catch {
       return false;
     }

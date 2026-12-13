@@ -28,6 +28,9 @@
     type CandidateSources,
   } from './candidate-selection.ts';
   import { processingErrors } from './mail-processing-text.ts';
+  import { createServiceLogoSearchAPI } from './service-logo-search.ts';
+  import { resolveServiceLogo } from './service-logos.ts';
+  import type { ServiceLogoCandidate } from './service-logo-search.ts';
   import { money, cycle } from './daily-text.ts';
   let {
     initial = null,
@@ -52,7 +55,8 @@
   } = $props();
   const session = getAppSession(),
     token = session.token,
-    api = createSubscriptionsAPI(PUBLIC_API_BASE_URL);
+    api = createSubscriptionsAPI(PUBLIC_API_BASE_URL),
+    logoSearch = createServiceLogoSearchAPI(PUBLIC_API_BASE_URL);
   let controller: ReturnType<typeof createSubscriptionEditor> | undefined;
   let view = $state<EditorView>({
     values: blankSubscription(),
@@ -68,6 +72,12 @@
   });
   const busy = $derived(view.status === 'saving'),
     frozen = $derived(busy || view.uncertain);
+  let logoSearchState = $state<
+      'idle' | 'loading' | 'empty' | 'ready' | 'error'
+    >('idle'),
+    logoSearchError = $state<string | null>(null),
+    logoCandidates = $state<ServiceLogoCandidate[]>([]),
+    logoSearchAbort: AbortController | undefined;
   const valid = $derived.by(() => {
     try {
       parseSubscriptionDraft(view.values);
@@ -106,6 +116,7 @@
     if (event && !view.dirty) controller.edit(subscriptionFromEvent(event));
     return () => {
       controller?.dispose();
+      logoSearchAbort?.abort();
       onBusyChange(false);
     };
   });
@@ -113,6 +124,46 @@
     if (replay) await controller?.replay();
     else await controller?.save();
     if (controller?.state().saved) onSaved(controller.state().saved!);
+  }
+  async function findLogoDomain() {
+    if (frozen || busy) return;
+    const name = view.values.service.trim();
+    if (!name) return;
+    logoSearchAbort?.abort();
+    const abort = new AbortController();
+    logoSearchAbort = abort;
+    logoSearchState = 'loading';
+    logoSearchError = null;
+    logoCandidates = [];
+    try {
+      const candidates = await logoSearch.search(name, token, abort.signal);
+      if (logoSearchAbort !== abort) return;
+      logoCandidates = candidates;
+      logoSearchState = candidates.length ? 'ready' : 'empty';
+    } catch (error) {
+      if (logoSearchAbort !== abort) return;
+      logoSearchState = 'error';
+      if (error instanceof Error && error.name === 'AbortError') return;
+      logoSearchError =
+        error instanceof Error && error.message === 'authentication_required'
+          ? 'ログインの有効期限を確認してください。'
+          : error instanceof Error && error.message === 'access_denied'
+            ? 'ロゴ候補を検索できません。'
+            : '公式サイト候補を取得できませんでした。';
+      if (
+        error instanceof Error &&
+        ['authentication_required', 'access_denied'].includes(error.message)
+      )
+        session.onDenied();
+    }
+  }
+  function editService(value: string) {
+    logoSearchAbort?.abort();
+    logoSearchAbort = undefined;
+    logoCandidates = [];
+    logoSearchError = null;
+    logoSearchState = 'idle';
+    edit({ service: value });
   }
 </script>
 
@@ -173,9 +224,67 @@
         maxlength="400"
         value={view.values.service}
         disabled={frozen}
-        oninput={(e) => edit({ service: e.currentTarget.value })}
+        oninput={(e) => editService(e.currentTarget.value)}
       /></label
     >
+    <label class="wide"
+      >公式サイトのドメイン（任意）<input
+        maxlength="253"
+        placeholder="example.com"
+        value={view.values.logo_domain ?? ''}
+        disabled={frozen}
+        oninput={(e) => edit({ logo_domain: e.currentTarget.value || null })}
+      /><small class="muted"
+        >サービスロゴの表示に使います。ドメインだけを入力してください。</small
+      ></label
+    >
+    {#if !resolveServiceLogo(view.values.service)}<div class="wide logo-lookup">
+        <Button
+          type="button"
+          wrap
+          disabled={frozen ||
+            [...view.values.service.trim()].length < 2 ||
+            [...view.values.service.trim()].length > 120 ||
+            logoSearchState === 'loading'}
+          onclick={findLogoDomain}
+          >{logoSearchState === 'loading'
+            ? '候補を検索中…'
+            : 'Logo.devでロゴを探す'}</Button
+        >
+        <small class="muted"
+          >検索を押すと、サービス名が Logo.dev
+          に送信されます。候補から公式サイトを選ぶとドメインを設定します。</small
+        >
+        {#if logoSearchState === 'empty'}<p role="status">
+            候補が見つかりません。公式サイトのドメインを入力してください。
+          </p>
+        {:else if logoSearchState === 'error' && logoSearchError}<p
+            role="alert"
+          >
+            {logoSearchError}
+          </p>
+        {/if}
+        {#if logoCandidates.length}<fieldset>
+            <legend>公式サイト候補</legend>
+            {#each logoCandidates as candidate (`${candidate.domain}/${candidate.name}`)}
+              <label class="logo-candidate">
+                <input
+                  type="radio"
+                  name="logo-domain-candidate"
+                  checked={view.values.logo_domain === candidate.domain}
+                  disabled={frozen}
+                  onchange={() => {
+                    edit({ logo_domain: candidate.domain });
+                    logoCandidates = [];
+                    logoSearchState = 'idle';
+                  }}
+                />
+                <span>{candidate.name}</span>
+                <span class="muted">{candidate.domain}</span>
+              </label>
+            {/each}
+          </fieldset>{/if}
+      </div>{/if}
     <SubscriptionLifecycleFields
       values={view.values}
       disabled={frozen}

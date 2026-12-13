@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/enjoydarts/cycrio/internal/diagnostics"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/enjoydarts/cycrio/internal/healthchecks"
@@ -16,7 +17,10 @@ import (
 	"github.com/google/uuid"
 )
 
-const ProviderTypeSafe = "typesafe"
+const (
+	ProviderTypeSafe = "typesafe"
+	ProviderLogoDev  = "logo_dev"
+)
 
 var (
 	ErrInvalid     = errors.New("invalid credential request")
@@ -68,7 +72,7 @@ func NewService(repository Repository, keyring *secretstore.Keyring) *Service {
 }
 func validProvider(provider string) bool {
 	switch provider {
-	case "liquid", ProviderTypeSafe, "openrouter", "openai", "anthropic", "resend", "clerk_backend", "clerk_webhook", "resend_webhook", "gmail_oauth", "gmail_mcp_oauth", "outlook_oauth", "healthchecks", "posthog", "onesignal":
+	case "liquid", ProviderTypeSafe, "openrouter", "openai", "anthropic", "resend", "clerk_backend", "clerk_webhook", "resend_webhook", "gmail_oauth", "gmail_mcp_oauth", "outlook_oauth", "healthchecks", "posthog", "onesignal", ProviderLogoDev:
 		return true
 	}
 	return false
@@ -122,6 +126,9 @@ func (s *Service) Put(ctx context.Context, actor, provider string, expected int6
 		}
 	}
 	if provider == "healthchecks" && !healthchecks.ValidPingURL(secret) {
+		return Summary{}, ErrInvalid
+	}
+	if provider == ProviderLogoDev && !strings.HasPrefix(secret, "sk_") {
 		return Summary{}, ErrInvalid
 	}
 	limit := 4096

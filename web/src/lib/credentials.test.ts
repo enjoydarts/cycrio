@@ -6,8 +6,14 @@ import {
   validSecret,
   serializeOAuthCredential,
   serializeOneSignalCredential,
+  serializeLogoDevCredential,
   type CredentialsState,
 } from './credentials.ts';
+import { credentialProviders } from './api.ts';
+
+test('Logo.dev secret is a first-class encrypted credential provider', () => {
+  assert.ok(credentialProviders.includes('logo_dev'));
+});
 
 const rows = [
   'liquid',
@@ -25,6 +31,7 @@ const rows = [
   'healthchecks',
   'posthog',
   'onesignal',
+  'logo_dev',
 ].map((provider) => ({
   provider,
   state: 'not_configured',
@@ -46,6 +53,13 @@ test('OneSignal設定はApp IDとAPI keyの別入力を正規JSONへ変換する
     { app_id, api_key: '\n' },
   ])
     assert.throws(() => serializeOneSignalCredential(fields));
+});
+test('Logo.dev credentials require a Secret API Key prefix', () => {
+  assert.equal(
+    serializeLogoDevCredential('sk_logo-dev-secret'),
+    'sk_logo-dev-secret',
+  );
+  assert.throws(() => serializeLogoDevCredential('pk_logo-dev-public'));
 });
 function fixture(
   handle?: (url: string, init?: RequestInit) => Promise<Response>,

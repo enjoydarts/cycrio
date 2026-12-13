@@ -82,9 +82,12 @@ func TestSubscriptionsAccountFilterOwnershipHistoryAndPagination(t *testing.T) {
 	if err != nil || len(results) != 1 || results[0].ID != firstAccountResult {
 		t.Fatal("published analysis results lost after connection removal", results, err)
 	}
-	if _, err := automationMigrationProvider(t, f.runtime.pool).DownTo(ctx, 51); err == nil || !strings.Contains(err.Error(), "Cannot reverse mail account removals") {
+	provider := automationMigrationProvider(t, f.runtime.pool)
+	if _, err := provider.DownTo(ctx, 51); err == nil || !strings.Contains(err.Error(), "Cannot reverse mail account removals") {
 		t.Fatal("rollback could expose a removed connection", err)
 	}
+	up, err := provider.Up(ctx)
+	assertMigrationRange(t, up, err, 53, latestMigrationVersion)
 	filter := subscriptions.Filter{AccountID: strings.ToUpper(f.account), Sort: "service", Limit: 1, Offset: 1}
 	page, err := repo.List(ctx, f.owner, filter)
 	if err != nil || page.Total != 2 || len(page.Subscriptions) != 1 || page.Subscriptions[0].Service != "Beta" {

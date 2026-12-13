@@ -17,6 +17,7 @@
     serializeOAuthCredential,
     serializePostHogCredential,
     serializeOneSignalCredential,
+    serializeLogoDevCredential,
   } from './credentials';
 
   let {
@@ -45,6 +46,7 @@
   let nextProvider = $state<CredentialProvider | null>(null);
   let controller: ReturnType<typeof createCredentialsController> | undefined;
   const providers = {
+    logo_dev: { label: 'Logo.dev', purpose: '登録済みサービスのロゴ取得' },
     onesignal: { label: 'OneSignal', purpose: '端末へのPush通知' },
     posthog: {
       label: 'PostHog',
@@ -220,7 +222,9 @@
                     ClientSecret: field('client_secret'),
                     RedirectURI: field('redirect_uri'),
                   })
-                : field('secret');
+                : provider === 'logo_dev'
+                  ? serializeLogoDevCredential(field('secret'))
+                  : field('secret');
       }
     } catch {
       /* The controller publishes the same safe validation error. */
@@ -601,6 +605,9 @@
                           Healthchecks.ioで作成した https://hc-ping.com/
                           から始まるUUID形式のPing
                           URLを入力します。保存すると、API・DB・Workerが正常な場合だけ1分ごとに空のPOSTを送信します。保存したURLは再表示しません。送信先のチェックは、この環境専用にしてください。
+                        {:else if credential.provider === 'logo_dev'}
+                          Logo.dev の Secret API Key（sk_
+                          で始まるキー）を登録します。検索候補とロゴ画像の取得に使用します。キーは暗号化して保存し、保存後は再表示しません。
                         {:else}
                           キーは空白を含まない半角英数字・記号の 8〜4096
                           文字で入力してください。送信時に入力欄を消去します。

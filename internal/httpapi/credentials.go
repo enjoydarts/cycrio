@@ -24,6 +24,7 @@ type handlerOptions struct {
 	telemetry        Telemetry
 	erasure          UserErasureService
 	exchangeRates    ExchangeRatesService
+	serviceLogos     ServiceLogosService
 	reports          ReportsService
 	apiTokens        APITokenService
 	upcomingPayments UpcomingPaymentsService
