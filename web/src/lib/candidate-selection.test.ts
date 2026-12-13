@@ -105,3 +105,16 @@ test('selection rejects page additions above 100 without partially selecting and
   selection.toggle(source(1), false);
   assert.equal(selection.snapshot(), null);
 });
+test('replacing the group selection removes stale refs and rejects oversized results atomically', () => {
+  const selection = createCandidateSelection(source(1));
+  selection.selectPage([source(2), source(3)]);
+
+  assert.equal(selection.replace([source(1), source(4)]), true);
+  assert.deepEqual(selection.sources(), [source(1), source(4)]);
+
+  assert.equal(
+    selection.replace(Array.from({ length: 101 }, (_, i) => source(i + 1))),
+    false,
+  );
+  assert.deepEqual(selection.sources(), [source(1), source(4)]);
+});

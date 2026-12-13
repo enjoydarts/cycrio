@@ -84,7 +84,7 @@ test('review summary displays recurring price when it is the only known amount',
   assert.match(summary, /通常継続料金 1200 JPY/);
   assert.doesNotMatch(summary, /金額不明/);
 });
-test('group scope and selecting all are visible before opening the related comparison', async () => {
+test('group candidates are prepared together before registration can start', async () => {
   const body = await review(51, 51);
   assert.match(body, /関連メールを比較・選択/);
   assert.doesNotMatch(body, /<details[^>]*\bopen\b/);
@@ -92,10 +92,14 @@ test('group scope and selecting all are visible before opening the related compa
     body,
     /この抽出情報を処理する|候補だけを一度に処理|抽出された金額/,
   );
-  assert.match(body, /確認待ち 51 件のうち 1 件を選択中/);
-  assert.match(body, /未選択の 50 件は確認一覧に残ります/);
-  const beforeComparison = body.slice(0, body.lastIndexOf('<details'));
-  assert.match(beforeComparison, /51 件すべてを選択/);
+  assert.match(body, /関連する51件をまとめて選択しています/);
+  assert.doesNotMatch(body, /未選択の 50 件は確認一覧に残ります/);
+  for (const label of ['新規サブスクに登録', '既存のサブスクに紐付ける']) {
+    const button = body.match(
+      new RegExp(`<button[^>]*>[\\s\\S]*?${label}[\\s\\S]*?<\\/button>`),
+    )?.[0];
+    assert.ok(button?.startsWith('<button disabled='), `${label} is disabled`);
+  }
   assert.doesNotMatch(await review(101, 101), /101 件すべてを選択/);
 });
 test('single mail hides meaningless related mail counts even when it has several extracted events', async () => {

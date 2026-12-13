@@ -59,6 +59,17 @@ export function createCandidateSelection(anchor: CandidateSource) {
         });
       return true;
     },
+    replace(sources: CandidateSource[]) {
+      const keys = sources.map(key);
+      if (keys.length > 100 || new Set(keys).size !== keys.length) return false;
+      selected.clear();
+      for (const source of sources)
+        selected.set(key(source), {
+          result_id: source.result_id,
+          event_index: source.event_index,
+        });
+      return true;
+    },
     togglePage(page: CandidateSource[], checked: boolean) {
       if (checked) return this.selectPage(page);
       for (const source of page) selected.delete(key(source));

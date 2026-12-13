@@ -171,6 +171,11 @@ test('manifest has stable install identity, root scope and standalone display', 
     manifest.icons.map((icon) => icon.src),
     ['/icon-192.png', '/icon-512.png'],
   );
+  const appHTML = await readFile('src/app.html', 'utf8');
+  assert.match(
+    appHTML,
+    /rel="icon"[\s\S]*?href="%sveltekit\.assets%\/icon-192\.png"/,
+  );
 });
 
 test('dev, check, test and build prepare generated SDK files', async () => {

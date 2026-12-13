@@ -44,9 +44,14 @@
     api = createApprovalAPI(PUBLIC_API_BASE_URL);
   const selection = createCandidateSelection(untrack(() => candidate));
   let selected = $state(selection.sources()),
+    allRelated = $state<Candidate[]>([]),
     source = $state<CandidateSources | null>(null),
     groupConfirmed = $state(false),
+    groupSelectionChanged = $state(false),
     selectionError = $state(false),
+    groupPreparation = $state<
+      'idle' | 'loading' | 'ready' | 'too_many' | 'error'
+    >(untrack(() => ((candidate.related_count ?? 1) > 1 ? 'loading' : 'idle'))),
     related = $state<FeedView<CandidatePage>>({
       page: null,
       status: 'idle',
@@ -62,12 +67,12 @@
     session.onDenied,
   );
   let disposed = false,
+    preparationStarted = false,
     dismissAbort: AbortController | undefined,
     selectionAbort: AbortController | undefined;
-  let selecting = $state(false),
-    selectionLoadError = $state<string | null>(null);
+  let selectionLoadError = $state<string | null>(null);
   onMount(() => {
-    if ((candidate.related_count ?? 1) > 1) void feed.load(0);
+    if ((candidate.related_count ?? 1) > 1) void prepareGroup();
   });
   onDestroy(() => {
     disposed = true;
@@ -76,23 +81,34 @@
     selectionAbort?.abort();
     onBusyChange(false);
   });
-  function changedSelection(ok: boolean) {
+  function changedSelection(ok: boolean, manual = false) {
     selectionError = !ok;
+    if (ok && manual) groupSelectionChanged = true;
     selected = selection.sources();
     groupConfirmed = false;
   }
   function choose(next: 'create' | 'attach' | 'dismiss') {
-    if (
-      busy ||
-      selecting ||
-      uncertain ||
-      selected.length === 0 ||
-      (next !== 'dismiss' && selected.length > 1 && !groupConfirmed)
-    )
-      return;
-    source = selection.snapshot();
+    if (actionBlocked(next)) return;
+    source =
+      next === 'dismiss' && !groupSelectionChanged
+        ? { result_id: candidate.result_id, event_index: candidate.event_index }
+        : selection.snapshot();
     action = next;
     error = null;
+  }
+  function actionBlocked(next: 'create' | 'attach' | 'dismiss') {
+    return (
+      busy ||
+      uncertain ||
+      action !== null ||
+      groupPreparation === 'loading' ||
+      groupPreparation === 'error' ||
+      (next !== 'dismiss' &&
+        groupPreparation === 'too_many' &&
+        !groupSelectionChanged) ||
+      selected.length === 0 ||
+      (next !== 'dismiss' && selected.length > 1 && !groupConfirmed)
+    );
   }
   const known = new Map<string, Candidate>([
     [candidateSourceKey(untrack(() => candidate)), untrack(() => candidate)],
@@ -116,7 +132,11 @@
     uncertain = $state(false),
     error = $state<string | null>(null);
   const selectionBlocked = $derived(
-    busy || selecting || uncertain || action !== null,
+    busy ||
+      uncertain ||
+      groupPreparation === 'loading' ||
+      groupPreparation === 'error' ||
+      action !== null,
   );
   const groupTotal = $derived(
     related.page?.total ?? candidate.related_count ?? 1,
@@ -129,38 +149,75 @@
       ),
     ).length ?? 0,
   );
-  async function selectAllRelated() {
-    if (selectionBlocked) return;
-    selecting = true;
+  function setRelatedPage(page: CandidatePage) {
+    related = { page, status: 'ready', error: null };
+    for (const row of page.candidates) known.set(candidateSourceKey(row), row);
+  }
+  async function prepareGroup() {
+    if (preparationStarted || disposed) return;
+    preparationStarted = true;
+    groupPreparation = 'loading';
     selectionLoadError = null;
     selectionAbort = new AbortController();
-    onBusyChange(true);
     try {
-      const rows = await loadCandidateGroup(
-        (offset, signal) =>
-          api.related(candidate, 50, offset, session.token, signal),
+      const firstPage = await api.related(
+        candidate,
+        50,
+        0,
+        session.token,
         selectionAbort.signal,
       );
       if (disposed) return;
-      for (const row of rows) known.set(candidateSourceKey(row), row);
-      changedSelection(selection.selectPage(rows));
+      if (firstPage.total > 100) {
+        setRelatedPage(firstPage);
+        allRelated = [];
+        groupPreparation = 'too_many';
+        return;
+      }
+      const rows = await loadCandidateGroup(
+        (offset, signal) =>
+          offset === 0
+            ? Promise.resolve(firstPage)
+            : api.related(candidate, 50, offset, session.token, signal),
+        selectionAbort.signal,
+      );
+      if (disposed) return;
+      const anchorKey = candidateSourceKey(candidate);
+      const primary = rows.find((row) => candidateSourceKey(row) === anchorKey);
+      const orderedRows = primary
+        ? [
+            primary,
+            ...rows.filter((row) => candidateSourceKey(row) !== anchorKey),
+          ]
+        : rows;
+      if (!selection.replace(orderedRows)) throw new Error('selection_limit');
+      allRelated = orderedRows;
+      for (const row of orderedRows) known.set(candidateSourceKey(row), row);
+      setRelatedPage(firstPage);
+      groupSelectionChanged = false;
+      changedSelection(true);
+      groupPreparation = 'ready';
     } catch (error) {
       if (disposed) return;
-      if (error instanceof Error && error.message === 'selection_limit')
+      if (error instanceof Error && error.message === 'selection_limit') {
         selectionError = true;
-      else {
+        selectionLoadError = '関連候補の読み込み結果を確認してください。';
+        groupPreparation = 'error';
+      } else {
         const code =
           error instanceof ApiError ? error.code : 'dependency_unavailable';
         selectionLoadError = processingErrors[code];
+        groupPreparation = 'error';
         if (['authentication_required', 'access_denied'].includes(code))
           session.onDenied();
       }
     } finally {
-      if (!disposed) {
-        selecting = false;
-        onBusyChange(false);
-      }
+      preparationStarted = false;
     }
+  }
+  function selectAllRelated() {
+    if (selectionBlocked || !allRelated.length) return;
+    changedSelection(selection.replace(allRelated), true);
   }
   function frozen(value: boolean) {
     busy = value;
@@ -217,13 +274,29 @@
   {/if}
   {#if (candidate.related_count ?? 1) > 1 && action === null}
     <section class="related" aria-label="関連メールの比較">
-      <p role="status">
-        確認待ち {groupTotal} 件のうち {selected.length} 件を選択中
-      </p>
-      {#if remaining > 0}<p class="muted">
-          未選択の {remaining} 件は確認一覧に残ります。
-        </p>{/if}
-      {#if groupTotal <= 100 && remaining > 0}
+      {#if groupPreparation === 'loading'}<p role="status">
+          関連する{groupTotal}件をまとめて選択しています
+        </p>
+      {:else if groupPreparation === 'too_many'}<p role="status">
+          関連候補が100件を超えるため、全件を一度に登録・紐付けできません。対象を選択してページごとに確認してください。
+        </p>
+        <p class="muted">
+          確認待ち {groupTotal} 件のうち {selected.length} 件を選択中
+        </p>
+      {:else if groupPreparation === 'error'}<p role="alert">
+          関連候補を読み込めませんでした。登録・紐付けの前に再試行してください。
+        </p>
+        <Button type="button" wrap onclick={prepareGroup}
+          >関連候補を再読み込み</Button
+        >
+      {:else}<p role="status">
+          確認待ち {groupTotal} 件のうち {selected.length} 件を選択中
+        </p>
+        {#if remaining > 0}<p class="muted">
+            未選択の {remaining} 件は確認一覧に残ります。
+          </p>{/if}
+      {/if}
+      {#if groupPreparation === 'ready' && groupTotal <= 100 && remaining > 0}
         <Button
           type="button"
           wrap
@@ -261,14 +334,15 @@
             partialPageSelected={pageSelectedCount > 0 &&
               pageSelectedCount < related.page.candidates.length}
             disabled={selectionBlocked}
-            busy={selecting}
+            busy={groupPreparation === 'loading'}
             onTogglePage={(checked) =>
               changedSelection(
                 selection.togglePage(related.page!.candidates, checked),
+                true,
               )}
             onClear={() => {
               selection.clear();
-              changedSelection(true);
+              changedSelection(true, true);
             }}
           />
           {#if related.page.total > 100}<p class="muted">
@@ -297,6 +371,7 @@
                         onchange={(e) =>
                           changedSelection(
                             selection.toggle(row, e.currentTarget.checked),
+                            true,
                           )}
                       />このメールを選択</label
                     >
@@ -374,7 +449,7 @@
         >{/if}
     </section>
   {/if}
-  {#if source && action}<p class="notice">
+  {#if source && action && action !== 'dismiss'}<p class="notice">
       選択した候補 {1 + (source.additional_sources?.length ?? 0)} 件
       {#if remaining > 0}。未選択の {remaining} 件は確認一覧に残ります。{/if}
     </p>{/if}
@@ -406,7 +481,9 @@
     </p>
     {#if error}<p role="alert" class="notice">{error}</p>{/if}
     <Button wrap type="button" disabled={busy} onclick={dismiss}
-      >{uncertain ? '同じ要求で除外を確認' : '選択したメールを除外する'}</Button
+      >{uncertain
+        ? '同じ要求で除外を確認'
+        : `選択した${1 + (source?.additional_sources?.length ?? 0)}件を除外する`}</Button
     >
   {:else}
     <ActionGroup
@@ -418,22 +495,23 @@
         variant="primary"
         class={['primary']}
         type="button"
-        disabled={selectionBlocked ||
-          selected.length === 0 ||
-          (selected.length > 1 && !groupConfirmed)}
+        disabled={actionBlocked('create')}
         onclick={() => choose('create')}>新規サブスクに登録</Button
       ><Button
         wrap
         type="button"
-        disabled={selectionBlocked ||
-          selected.length === 0 ||
-          (selected.length > 1 && !groupConfirmed)}
+        disabled={actionBlocked('attach')}
         onclick={() => choose('attach')}>既存のサブスクに紐付ける</Button
       ><Button
         wrap
         type="button"
-        disabled={selectionBlocked || selected.length === 0}
-        onclick={() => choose('dismiss')}>不要として除外</Button
+        disabled={actionBlocked('dismiss')}
+        onclick={() => choose('dismiss')}
+        >{groupSelectionChanged
+          ? `選択した${selected.length}件を不要として除外`
+          : (candidate.related_count ?? 1) > 1
+            ? 'このメール1件を不要として除外'
+            : '不要として除外'}</Button
       >
     </ActionGroup>
   {/if}

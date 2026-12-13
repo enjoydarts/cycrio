@@ -215,27 +215,55 @@ async function candidateAttachProbe(width) {
   await wait(`${button('確認する')} != null`);
   await click(button('確認する'));
   await wait(
-    `${dialog}?.innerText.includes('未選択の 2 件は確認一覧に残ります')`,
+    `${dialog}?.innerText.includes('確認待ち 3 件のうち 3 件を選択中')`,
   );
-  await layout();
-  await attachSelected();
-  await wait('document.body.innerText.includes("関連メール 2 件")');
-  await click(button('確認する'));
-  await click(button('2 件すべてを選択'));
+  assert.equal(
+    await js(
+      `return ${dialog}.querySelectorAll('table.related-list tbody input[type="checkbox"]:checked').length`,
+    ),
+    3,
+  );
   const sameContract = `Array.from(${dialog}.querySelectorAll('label')).find(label => label.innerText.includes('選択したメールは同じ契約'))?.querySelector('input')`;
   await wait(`${sameContract} != null`);
-  assert.equal(
-    await js(`return ${button('既存のサブスクに紐付ける')}.disabled`),
-    true,
-  );
   await click(sameContract);
+  await click(button('新規サブスクに登録'));
+  await wait(
+    `${dialog}?.innerText.includes('選択した候補 3 件') && ${dialog}.innerText.includes('契約種別')`,
+  );
+  await layout();
+  await click(`${dialog}.querySelector('button[aria-label="閉じる"]')`);
+  await wait(`${dialog} === null`);
+  await click(button('確認する'));
+  await wait(
+    `${dialog}?.innerText.includes('確認待ち 3 件のうち 3 件を選択中')`,
+  );
+  assert.equal(
+    await js(
+      `return ${dialog}.querySelectorAll('table.related-list tbody input[type="checkbox"]:checked').length`,
+    ),
+    3,
+  );
+  await layout();
+  const relatedComparison = `Array.from(${dialog}.querySelectorAll('summary')).find(summary => summary.innerText.includes('関連メールを比較・選択'))`;
+  await click(relatedComparison);
+  const thirdRelatedSource = `${dialog}.querySelectorAll('table.related-list tbody input[type="checkbox"]')[2]`;
+  await click(thirdRelatedSource);
+  await wait(
+    `${dialog}?.innerText.includes('未選択の 1 件は確認一覧に残ります')`,
+  );
+  const narrowedGroupConfirmation = `Array.from(${dialog}.querySelectorAll('label')).find(label => label.innerText.includes('選択したメールは同じ契約'))?.querySelector('input')`;
+  await click(narrowedGroupConfirmation);
+  await attachSelected();
+  await wait('document.body.innerText.includes("確認待ち 1 件")');
+  await click(button('確認する'));
+  await wait(`${button('既存のサブスクに紐付ける')} != null`);
   await attachSelected();
   await wait('document.body.innerText.includes("確認待ちの候補はありません")');
   assert.deepEqual(
     await js(
       'return window.browserTest.requests.filter(r => r.method === "POST").map(r => 1 + (r.body.additional_sources?.length ?? 0))',
     ),
-    [1, 2],
+    [2, 1],
   );
   await layout();
   return { width, scenario: 'candidate-attach', status: 'pass' };
