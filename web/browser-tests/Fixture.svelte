@@ -191,7 +191,10 @@
     scope: 1,
     token: async () => 'synthetic',
     onDenied: denied,
-    logoAPIBase: mode === 'subscription-logos' ? '/synthetic' : undefined,
+    logoAPIBase:
+      mode === 'subscription-logos' || mode === 'automatic-logo-search'
+        ? '/synthetic'
+        : undefined,
     mailAPI:
       mode === 'mail-frankly'
         ? mailAPI

@@ -3,6 +3,7 @@ import { runPushProbe } from './push-probe.mjs';
 import { runPushInvitationProbe } from './push-invitation-probe.mjs';
 import { runSubscriptionsLayoutProbe } from './subscriptions-layout-probe.mjs';
 import { runSubscriptionLogoProbe } from './subscription-logo-probe.mjs';
+import { runAutomaticLogoSearchProbe } from './automatic-logo-search-probe.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import {
   runTelemetryProbe,
@@ -117,6 +118,7 @@ async function input(expression, value, event = 'input') {
 }
 const field = (label, type = 'input') =>
   `Array.from(document.querySelectorAll('label')).find(e=>e.textContent.includes(${JSON.stringify(label)})).querySelector('${type}')`;
+const subscriptionConfirmation = `Array.from(document.querySelectorAll('label')).find(e=>e.textContent.includes('内容を確認しました'))?.querySelector('input[type="checkbox"]')`;
 async function visit(mode, width) {
   scenario = `${width}-${mode}`;
   await api('POST', session + '/url', {
@@ -369,6 +371,16 @@ try {
         wait,
         layout,
         screenshot,
+      }),
+    );
+    results.push(
+      await runAutomaticLogoSearchProbe({
+        visit,
+        js,
+        wait,
+        input,
+        click,
+        layout,
       }),
     );
     results.push(
@@ -1158,7 +1170,7 @@ try {
         '',
         'Cycle count should remain optional',
       );
-      await click('document.querySelector("input[type=checkbox]")');
+      await click(subscriptionConfirmation);
       const submit = button(mode === 'edit' ? '変更を保存' : 'サブスクを登録');
       await wait(submit + '.disabled===false');
       await click(submit);
@@ -1193,13 +1205,11 @@ try {
         true,
       );
       if (mode === 'transaction') {
-        await click('document.querySelector("input[type=checkbox]")');
+        await click(subscriptionConfirmation);
         await click(button('抽出された請求額を使う'));
         await wait(amount + '.value==="9"');
         assert.equal(
-          await js(
-            'return document.querySelector("input[type=checkbox]").checked',
-          ),
+          await js('return ' + subscriptionConfirmation + '.checked'),
           false,
           'Applying transaction amount must reset confirmation',
         );
@@ -1215,7 +1225,7 @@ try {
           'change',
         );
       } else await input(amount, '9');
-      await click('document.querySelector("input[type=checkbox]")');
+      await click(subscriptionConfirmation);
       await click(button('サブスクを登録'));
       await saved();
     }
@@ -1477,7 +1487,7 @@ try {
       '',
       'Trial must not invent a recurring charge',
     );
-    await click('document.querySelector("input[type=checkbox]")');
+    await click(subscriptionConfirmation);
     await click(button('サブスクを登録'));
     await saved();
 

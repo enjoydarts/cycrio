@@ -27,6 +27,8 @@ func TestServiceLogoEndpointsRequireAuthentication(t *testing.T) {
 type serviceLogosFixture struct {
 	owner, id, name string
 	err             error
+	automaticSearch bool
+	searchAutomatic bool
 }
 
 func (f *serviceLogosFixture) Logo(_ context.Context, owner, id string) (externallogos.Logo, error) {
@@ -34,9 +36,21 @@ func (f *serviceLogosFixture) Logo(_ context.Context, owner, id string) (externa
 	return externallogos.Logo{Bytes: []byte("image"), ContentType: "image/webp"}, f.err
 }
 
-func (f *serviceLogosFixture) Search(_ context.Context, owner, name string) ([]externallogos.Candidate, error) {
-	f.owner, f.name = owner, name
+func (f *serviceLogosFixture) Search(_ context.Context, owner, name string, automatic bool) ([]externallogos.Candidate, error) {
+	f.owner, f.name, f.searchAutomatic = owner, name, automatic
+	if automatic && !f.automaticSearch {
+		return []externallogos.Candidate{}, nil
+	}
 	return []externallogos.Candidate{{Name: "Example", Domain: "example.com"}}, f.err
+}
+
+func (f *serviceLogosFixture) LogoSearchPreference(context.Context, string) (bool, error) {
+	return f.automaticSearch, f.err
+}
+
+func (f *serviceLogosFixture) SaveLogoSearchPreference(_ context.Context, _ string, enabled bool) error {
+	f.automaticSearch = enabled
+	return f.err
 }
 
 func TestServiceLogoImageAndExplicitSearch(t *testing.T) {
@@ -60,6 +74,9 @@ func TestServiceLogoImageAndExplicitSearch(t *testing.T) {
 	}
 	fixture.err = nil
 	const search = "/v1/service-logos/search"
+	if status, _, content := request("GET", "/v1/service-logos/preferences", ""); status != 200 || content != "{\"automatic_search\":false}\n" {
+		t.Fatal("preference did not default off", status, content)
+	}
 	if status, _, _ := request("POST", search, `{"name":"Valid","name":"Duplicate"}`); status != 400 || fixture.name != "" {
 		t.Fatal("invalid search reached provider", status, fixture.name)
 	}
@@ -69,5 +86,14 @@ func TestServiceLogoImageAndExplicitSearch(t *testing.T) {
 	}
 	if code != 200 || json.Unmarshal([]byte(content), &body) != nil || len(body.Candidates) != 1 || len(body.Candidates[0]) != 2 || body.Candidates[0]["domain"] != "example.com" || fixture.name != "Example" {
 		t.Fatal(code, content, fixture)
+	}
+	if status, _, content := request("POST", search, `{"name":"Example","automatic":true}`); status != 200 || json.Unmarshal([]byte(content), &body) != nil || len(body.Candidates) != 0 || fixture.name != "Example" {
+		t.Fatal("automatic lookup ignored default-off preference", status, content, fixture)
+	}
+	if status, _, _ := request("PUT", "/v1/service-logos/preferences", `{"automatic_search":true}`); status != 200 || !fixture.automaticSearch {
+		t.Fatal("preference was not saved", status, fixture)
+	}
+	if status, _, content := request("POST", search, `{"name":"Example","automatic":true}`); status != 200 || json.Unmarshal([]byte(content), &body) != nil || len(body.Candidates) != 1 {
+		t.Fatal("enabled automatic lookup did not search", status, content)
 	}
 }

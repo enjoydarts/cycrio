@@ -12,6 +12,7 @@ import (
 
 type logoProviderFixture struct {
 	domains []string
+	queries []string
 }
 
 func (p *logoProviderFixture) Lookup(_ context.Context, domain string) (externallogos.Logo, error) {
@@ -19,8 +20,60 @@ func (p *logoProviderFixture) Lookup(_ context.Context, domain string) (external
 	return externallogos.Logo{Bytes: []byte("synthetic raster fixture"), ContentType: "image/webp"}, nil
 }
 
-func (p *logoProviderFixture) Search(context.Context, string) ([]externallogos.Candidate, error) {
-	return nil, nil
+func (p *logoProviderFixture) Search(_ context.Context, name string) ([]externallogos.Candidate, error) {
+	p.queries = append(p.queries, name)
+	return []externallogos.Candidate{{Name: "Example", Domain: "example.com"}}, nil
+}
+
+func TestServiceLogoAutomaticSearchRequiresOwnerOptIn(t *testing.T) {
+	store, pool := testStore(t)
+	ctx := context.Background()
+	owner, err := store.AllowIdentity(ctx, "https://clerk.test.example", "logo_search_owner", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := &logoProviderFixture{}
+	logos := NewServiceLogoRepository(pool, nil)
+	logos.provider = provider
+	candidates, err := logos.Search(ctx, owner.ID, "Example", true)
+	if err != nil || len(candidates) != 0 || len(provider.queries) != 0 {
+		t.Fatal("default-off automatic search reached provider", candidates, err, provider.queries)
+	}
+	candidates, err = logos.Search(ctx, owner.ID, "Example", false)
+	if err != nil || len(candidates) != 1 || len(provider.queries) != 1 {
+		t.Fatal("explicit manual search was blocked", candidates, err, provider.queries)
+	}
+	if err = logos.SaveLogoSearchPreference(ctx, owner.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	enabled, err := logos.LogoSearchPreference(ctx, owner.ID)
+	if err != nil || !enabled {
+		t.Fatal("opt-in was not persisted", enabled, err)
+	}
+	candidates, err = logos.Search(ctx, owner.ID, "Example", true)
+	if err != nil || len(candidates) != 1 || len(provider.queries) != 2 {
+		t.Fatal("opted-in automatic search was blocked", candidates, err, provider.queries)
+	}
+}
+
+func TestServiceLogoPreferenceMigrationProtectsSavedConsent(t *testing.T) {
+	store, pool := testStore(t)
+	ctx := context.Background()
+	owner, err := store.AllowIdentity(ctx, "https://clerk.test.example", "logo_migration_owner", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO user_logo_preferences(owner_id,automatic_search) VALUES($1,true)`, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	provider := automationMigrationProvider(t, pool)
+	if _, err = provider.DownTo(ctx, 59); err == nil {
+		t.Fatal("migration discarded a saved search preference")
+	}
+	var enabled bool
+	if err = pool.QueryRow(ctx, `SELECT automatic_search FROM user_logo_preferences WHERE owner_id=$1`, owner.ID).Scan(&enabled); err != nil || !enabled {
+		t.Fatal("preference did not survive rejected downgrade", enabled, err)
+	}
 }
 
 func TestServiceLogoCacheAndSubscriptionOwnership(t *testing.T) {

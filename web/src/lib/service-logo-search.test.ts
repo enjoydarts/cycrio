@@ -36,6 +36,47 @@ test('service logo search sends the submitted name only after an explicit reques
   });
 });
 
+test('automatic logo searches mark requests and preferences persist per user', async () => {
+  const requests: Array<{ url: string; method: string; body: unknown }> = [];
+  const api = createServiceLogoSearchAPI(
+    'https://api.example.test',
+    async (input, init) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      if (String(input).endsWith('/preferences'))
+        return Response.json({ automatic_search: true });
+      return Response.json({ candidates: [] });
+    },
+  );
+
+  assert.deepEqual(await api.getPreferences(async () => 'session-token'), {
+    automatic_search: true,
+  });
+  await api.setAutomaticSearch(true, async () => 'session-token');
+  await api.search('Acme', async () => 'session-token', undefined, true);
+
+  assert.deepEqual(requests, [
+    {
+      url: 'https://api.example.test/v1/service-logos/preferences',
+      method: 'GET',
+      body: null,
+    },
+    {
+      url: 'https://api.example.test/v1/service-logos/preferences',
+      method: 'PUT',
+      body: { automatic_search: true },
+    },
+    {
+      url: 'https://api.example.test/v1/service-logos/search',
+      method: 'POST',
+      body: { name: 'Acme', automatic: true },
+    },
+  ]);
+});
+
 test('service logo search rejects malformed candidate domains', async () => {
   const api = createServiceLogoSearchAPI('', async () =>
     Response.json({

@@ -126,8 +126,38 @@ func (r *ServiceLogoRepository) fetchLogo(ctx context.Context, domain string, ke
 	return logo, nil
 }
 
-func (r *ServiceLogoRepository) Search(ctx context.Context, owner, name string) (candidates []externallogos.Candidate, err error) {
+func (r *ServiceLogoRepository) LogoSearchPreference(ctx context.Context, owner string) (enabled bool, err error) {
+	err = WithUserOperation(ctx, r.pool, owner, func(ctx context.Context) error {
+		queryErr := r.pool.QueryRow(ctx, `SELECT automatic_search FROM user_logo_preferences WHERE owner_id=$1`, owner).Scan(&enabled)
+		if errors.Is(queryErr, pgx.ErrNoRows) {
+			enabled = false
+			return nil
+		}
+		return queryErr
+	})
+	return enabled, err
+}
+
+func (r *ServiceLogoRepository) SaveLogoSearchPreference(ctx context.Context, owner string, enabled bool) error {
+	return WithUserOperation(ctx, r.pool, owner, func(ctx context.Context) error {
+		_, err := r.pool.Exec(ctx, `INSERT INTO user_logo_preferences(owner_id,automatic_search) VALUES($1,$2) ON CONFLICT(owner_id) DO UPDATE SET automatic_search=EXCLUDED.automatic_search`, owner, enabled)
+		return err
+	})
+}
+
+func (r *ServiceLogoRepository) Search(ctx context.Context, owner, name string, automatic bool) (candidates []externallogos.Candidate, err error) {
 	err = r.withOperation(ctx, owner, func(ctx context.Context) error {
+		if automatic {
+			var enabled bool
+			queryErr := r.pool.QueryRow(ctx, `SELECT automatic_search FROM user_logo_preferences WHERE owner_id=$1`, owner).Scan(&enabled)
+			if errors.Is(queryErr, pgx.ErrNoRows) || (queryErr == nil && !enabled) {
+				candidates = []externallogos.Candidate{}
+				return nil
+			}
+			if queryErr != nil {
+				return queryErr
+			}
+		}
 		candidates, err = r.provider.Search(ctx, name)
 		return err
 	})

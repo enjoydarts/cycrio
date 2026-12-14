@@ -30,6 +30,7 @@ func TestErasureCleanupRemovesPrivateDataAndRetainsOtherOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
+		`INSERT INTO user_logo_preferences(owner_id,automatic_search) VALUES($1,true)`,
 		`INSERT INTO notification_preferences(owner_id,version,settings) VALUES($1,2,'{"private":"ERASURE_PRIVATE_PREFERENCES"}')`,
 		`INSERT INTO notification_preferences_audit(id,owner_id,actor_id,version,snapshot) VALUES(gen_random_uuid(),$1,$1,2,'{"private":"ERASURE_PRIVATE_AUDIT"}')`,
 		`INSERT INTO ai_user_budgets(owner_id,version,monthly_limit_usd) VALUES($1,1,123)`,
@@ -64,7 +65,7 @@ func TestErasureCleanupRemovesPrivateDataAndRetainsOtherOwners(t *testing.T) {
 	if err != nil || n != 0 {
 		t.Fatal("idempotence", n, err)
 	}
-	for _, table := range []string{"subscriptions", "subscription_audit", "subscription_sources", "billing_events", "billing_event_revisions", "notification_preferences", "notification_preferences_audit", "ai_user_budgets", "ai_user_budget_audit", "mail_account_credentials", "mail_accounts", "mail_processing_items", "mail_processing_runs", "mail_discovered_messages", "mail_oauth_pending"} {
+	for _, table := range []string{"subscriptions", "subscription_audit", "subscription_sources", "billing_events", "billing_event_revisions", "notification_preferences", "notification_preferences_audit", "ai_user_budgets", "ai_user_budget_audit", "user_logo_preferences", "mail_account_credentials", "mail_accounts", "mail_processing_items", "mail_processing_runs", "mail_discovered_messages", "mail_oauth_pending"} {
 		var count int
 		if err = f.runtime.pool.QueryRow(ctx, `SELECT count(*) FROM `+table+` WHERE owner_id=$1`, f.owner).Scan(&count); err != nil || count != 0 {
 			t.Fatal("private rows survived", table, count, err)

@@ -56,7 +56,9 @@
   const session = getAppSession(),
     token = session.token,
     api = createSubscriptionsAPI(PUBLIC_API_BASE_URL),
-    logoSearch = createServiceLogoSearchAPI(PUBLIC_API_BASE_URL);
+    logoSearch = createServiceLogoSearchAPI(
+      session.logoAPIBase ?? PUBLIC_API_BASE_URL,
+    );
   let controller: ReturnType<typeof createSubscriptionEditor> | undefined;
   let view = $state<EditorView>({
     values: blankSubscription(),
@@ -77,7 +79,17 @@
     >('idle'),
     logoSearchError = $state<string | null>(null),
     logoCandidates = $state<ServiceLogoCandidate[]>([]),
-    logoSearchAbort: AbortController | undefined;
+    logoSearchAbort: AbortController | undefined,
+    automaticLogoSearch = $state(false),
+    automaticLogoSearchLoading = $state(false),
+    automaticLogoSearchError = $state<string | null>(null),
+    automaticSearchSuppressed = false,
+    mounted = true,
+    serviceComposing = false,
+    logoSearchAutomatic = false,
+    automaticSearchTimer: ReturnType<typeof setTimeout> | undefined,
+    preferenceAbort: AbortController | undefined,
+    lastAutomaticQuery = '';
   const valid = $derived.by(() => {
     try {
       parseSubscriptionDraft(view.values);
@@ -115,7 +127,10 @@
     onFrozen(view);
     if (event && !view.dirty) controller.edit(subscriptionFromEvent(event));
     return () => {
+      mounted = false;
       controller?.dispose();
+      clearTimeout(automaticSearchTimer);
+      preferenceAbort?.abort();
       logoSearchAbort?.abort();
       onBusyChange(false);
     };
@@ -129,15 +144,56 @@
     if (frozen || busy) return;
     const name = view.values.service.trim();
     if (!name) return;
+    clearTimeout(automaticSearchTimer);
+    await searchLogoCandidates(name, false);
+  }
+  function canAutomaticallySearch() {
+    return (
+      !initial &&
+      automaticLogoSearch &&
+      !automaticSearchSuppressed &&
+      !serviceComposing &&
+      !frozen &&
+      !resolveServiceLogo(view.values.service) &&
+      !view.values.logo_domain?.trim() &&
+      [...view.values.service.trim()].length >= 2 &&
+      [...view.values.service.trim()].length <= 120
+    );
+  }
+  function scheduleAutomaticLogoSearch() {
+    clearTimeout(automaticSearchTimer);
+    if (!canAutomaticallySearch()) return;
+    const name = view.values.service.trim();
+    if (name === lastAutomaticQuery) return;
+    automaticSearchTimer = setTimeout(() => {
+      automaticSearchTimer = undefined;
+      if (!canAutomaticallySearch() || view.values.service.trim() !== name)
+        return;
+      lastAutomaticQuery = name;
+      void searchLogoCandidates(name, true);
+    }, 500);
+  }
+  async function searchLogoCandidates(name: string, automatic: boolean) {
     logoSearchAbort?.abort();
     const abort = new AbortController();
     logoSearchAbort = abort;
+    logoSearchAutomatic = automatic;
     logoSearchState = 'loading';
     logoSearchError = null;
     logoCandidates = [];
     try {
-      const candidates = await logoSearch.search(name, token, abort.signal);
+      const candidates = await logoSearch.search(
+        name,
+        token,
+        abort.signal,
+        automatic,
+      );
       if (logoSearchAbort !== abort) return;
+      if (
+        automatic &&
+        (!canAutomaticallySearch() || view.values.service.trim() !== name)
+      )
+        return;
       logoCandidates = candidates;
       logoSearchState = candidates.length ? 'ready' : 'empty';
     } catch (error) {
@@ -157,14 +213,95 @@
         session.onDenied();
     }
   }
+  async function changeAutomaticLogoSearch(enabled: boolean) {
+    automaticLogoSearchError = null;
+    clearTimeout(automaticSearchTimer);
+    if (!enabled) {
+      automaticLogoSearch = false;
+      automaticSearchSuppressed = true;
+      lastAutomaticQuery = '';
+      if (logoSearchAutomatic) {
+        logoSearchAbort?.abort();
+        logoSearchAbort = undefined;
+        logoCandidates = [];
+        logoSearchState = 'idle';
+        logoSearchError = null;
+      }
+    }
+    automaticLogoSearchLoading = true;
+    try {
+      const saved = await logoSearch.setAutomaticSearch(enabled, token);
+      if (!mounted) return;
+      automaticLogoSearch = saved.automatic_search;
+      automaticSearchSuppressed = false;
+      if (enabled) scheduleAutomaticLogoSearch();
+    } catch {
+      if (!mounted) return;
+      if (enabled) automaticLogoSearch = false;
+      else automaticLogoSearch = true;
+      automaticLogoSearchError = enabled
+        ? '自動検索の設定を保存できませんでした。'
+        : '設定を保存できませんでした。このフォームでは自動検索を停止しています。';
+    } finally {
+      if (mounted) automaticLogoSearchLoading = false;
+    }
+  }
   function editService(value: string) {
+    clearTimeout(automaticSearchTimer);
     logoSearchAbort?.abort();
     logoSearchAbort = undefined;
     logoCandidates = [];
     logoSearchError = null;
     logoSearchState = 'idle';
     edit({ service: value });
+    lastAutomaticQuery = '';
+    scheduleAutomaticLogoSearch();
   }
+  function startServiceComposition() {
+    serviceComposing = true;
+    clearTimeout(automaticSearchTimer);
+  }
+  function finishServiceComposition(value: string) {
+    serviceComposing = false;
+    editService(value);
+  }
+  function editLogoDomain(value: string) {
+    clearTimeout(automaticSearchTimer);
+    if (logoSearchAutomatic) {
+      logoSearchAbort?.abort();
+      logoSearchAbort = undefined;
+      logoCandidates = [];
+      logoSearchError = null;
+      logoSearchState = 'idle';
+    }
+    edit({ logo_domain: value || null });
+    scheduleAutomaticLogoSearch();
+  }
+  onMount(() => {
+    if (initial) return;
+    const abort = new AbortController();
+    preferenceAbort = abort;
+    automaticLogoSearchLoading = true;
+    void logoSearch
+      .getPreferences(token, abort.signal)
+      .then((preferences) => {
+        if (!mounted || abort.signal.aborted) return;
+        automaticLogoSearch = preferences.automatic_search;
+        scheduleAutomaticLogoSearch();
+      })
+      .catch(() => {
+        if (mounted && !abort.signal.aborted)
+          automaticLogoSearchError = '自動検索の設定を取得できませんでした。';
+      })
+      .finally(() => {
+        if (mounted && !abort.signal.aborted)
+          automaticLogoSearchLoading = false;
+      });
+    return () => {
+      abort.abort();
+      clearTimeout(automaticSearchTimer);
+    };
+  });
 </script>
 
 <form
@@ -224,6 +361,9 @@
         maxlength="400"
         value={view.values.service}
         disabled={frozen}
+        oncompositionstart={startServiceComposition}
+        oncompositionend={(e) =>
+          finishServiceComposition(e.currentTarget.value)}
         oninput={(e) => editService(e.currentTarget.value)}
       /></label
     >
@@ -233,11 +373,29 @@
         placeholder="example.com"
         value={view.values.logo_domain ?? ''}
         disabled={frozen}
-        oninput={(e) => edit({ logo_domain: e.currentTarget.value || null })}
+        oninput={(e) => editLogoDomain(e.currentTarget.value)}
       /><small class="muted"
         >サービスロゴの表示に使います。ドメインだけを入力してください。</small
       ></label
     >
+    {#if !initial}<div class="wide logo-automatic">
+        <label>
+          <input
+            type="checkbox"
+            checked={automaticLogoSearch}
+            disabled={automaticLogoSearchLoading || frozen}
+            onchange={(e) => changeAutomaticLogoSearch(e.currentTarget.checked)}
+          />
+          サービス名からロゴ候補を自動検索する
+        </label>
+        <small class="muted"
+          >有効にすると、入力またはメールから抽出したサービス名を Logo.dev
+          へ送信し、公式サイト候補を表示します。候補を選ぶまでドメインは設定されません。</small
+        >
+        {#if automaticLogoSearchError}<p role="alert">
+            {automaticLogoSearchError}
+          </p>{/if}
+      </div>{/if}
     {#if !resolveServiceLogo(view.values.service)}<div class="wide logo-lookup">
         <Button
           type="button"

@@ -99,6 +99,7 @@ export function installAPI(mode: string, initial: Subscription) {
     ? notificationFixture(mode)
     : null;
   let version = 1;
+  let automaticLogoSearch = false;
   let attempts = 0,
     applied: unknown = null,
     firstChangeBody: unknown = null;
@@ -122,6 +123,43 @@ export function installAPI(mode: string, initial: Subscription) {
         'Bearer synthetic'
       )
         fail('Unexpected authorization');
+      if (
+        url.origin === location.origin &&
+        url.pathname === '/synthetic/v1/service-logos/preferences'
+      ) {
+        if (method === 'GET')
+          return response({
+            automatic_search:
+              mode === 'automatic-logo-search' && automaticLogoSearch,
+          });
+        if (
+          method === 'PUT' &&
+          typeof body?.automatic_search === 'boolean' &&
+          mode === 'automatic-logo-search'
+        ) {
+          automaticLogoSearch = body.automatic_search;
+          return response({ automatic_search: automaticLogoSearch });
+        }
+        return fail('Unexpected service logo preference update');
+      }
+      if (
+        url.origin === location.origin &&
+        url.pathname === '/synthetic/v1/service-logos/search' &&
+        method === 'POST'
+      ) {
+        if (typeof body?.name !== 'string' || body.name.length < 2)
+          return fail('Unexpected service logo search payload');
+        if (
+          body.automatic === true &&
+          (mode !== 'automatic-logo-search' || !automaticLogoSearch)
+        )
+          return fail('Automatic logo search used while opted out');
+        return response({
+          candidates: [
+            { name: 'Unknown Service', domain: 'unknown-service.com' },
+          ],
+        });
+      }
       if (
         mode === 'gmail-eligibility' &&
         url.origin === location.origin &&

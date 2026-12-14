@@ -15,7 +15,9 @@ import (
 
 type ServiceLogosService interface {
 	Logo(context.Context, string, string) (externallogos.Logo, error)
-	Search(context.Context, string, string) ([]externallogos.Candidate, error)
+	Search(context.Context, string, string, bool) ([]externallogos.Candidate, error)
+	LogoSearchPreference(context.Context, string) (bool, error)
+	SaveLogoSearchPreference(context.Context, string, bool) error
 }
 
 func WithServiceLogos(service ServiceLogosService) Option {
@@ -23,6 +25,44 @@ func WithServiceLogos(service ServiceLogosService) Option {
 }
 
 func registerServiceLogos(mux *http.ServeMux, service ServiceLogosService, protect protectFunc) {
+	mux.HandleFunc("GET /v1/service-logos/preferences", protect(false, func(w http.ResponseWriter, r *http.Request, p database.Principal) {
+		if r.URL.RawQuery != "" || r.URL.ForceQuery || r.ContentLength != 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		if service == nil {
+			writeError(w, http.StatusServiceUnavailable, "dependency_unavailable")
+			return
+		}
+		enabled, err := service.LogoSearchPreference(r.Context(), p.ID)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "dependency_unavailable")
+			return
+		}
+		writeJSON(w, http.StatusOK, struct {
+			AutomaticSearch bool `json:"automatic_search"`
+		}{enabled})
+	}))
+	mux.HandleFunc("PUT /v1/service-logos/preferences", protect(false, func(w http.ResponseWriter, r *http.Request, p database.Principal) {
+		var body struct {
+			AutomaticSearch *bool `json:"automatic_search"`
+		}
+		if r.URL.RawQuery != "" || r.URL.ForceQuery || readSubscriptionJSON(w, r, &body, []string{"automatic_search"}, "automatic_search") != nil || body.AutomaticSearch == nil {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		if service == nil {
+			writeError(w, http.StatusServiceUnavailable, "dependency_unavailable")
+			return
+		}
+		if err := service.SaveLogoSearchPreference(r.Context(), p.ID, *body.AutomaticSearch); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "dependency_unavailable")
+			return
+		}
+		writeJSON(w, http.StatusOK, struct {
+			AutomaticSearch bool `json:"automatic_search"`
+		}{*body.AutomaticSearch})
+	}))
 	mux.HandleFunc("GET /v1/subscriptions/{id}/logo", protect(false, func(w http.ResponseWriter, r *http.Request, p database.Principal) {
 		id := r.PathValue("id")
 		if r.URL.RawQuery != "" || r.URL.ForceQuery || r.ContentLength != 0 || !subscriptions.ValidID(id) {
@@ -48,9 +88,10 @@ func registerServiceLogos(mux *http.ServeMux, service ServiceLogosService, prote
 	}))
 	mux.HandleFunc("POST /v1/service-logos/search", protect(false, func(w http.ResponseWriter, r *http.Request, p database.Principal) {
 		var body struct {
-			Name string `json:"name"`
+			Name      string `json:"name"`
+			Automatic *bool  `json:"automatic"`
 		}
-		if r.URL.RawQuery != "" || r.URL.ForceQuery || readSubscriptionJSON(w, r, &body, []string{"name"}, "name") != nil {
+		if r.URL.RawQuery != "" || r.URL.ForceQuery || readSubscriptionJSONOptional(w, r, &body, []string{"name", "automatic"}, []string{"automatic"}, "name", "automatic") != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
@@ -63,7 +104,7 @@ func registerServiceLogos(mux *http.ServeMux, service ServiceLogosService, prote
 			writeError(w, http.StatusServiceUnavailable, "dependency_unavailable")
 			return
 		}
-		candidates, err := service.Search(r.Context(), p.ID, name)
+		candidates, err := service.Search(r.Context(), p.ID, name, body.Automatic != nil && *body.Automatic)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "dependency_unavailable")
 			return
